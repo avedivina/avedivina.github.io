@@ -2,9 +2,6 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<!-- This site is hosted on Netlify. Anyone can build and deploy a site
-     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=c12bd5b3-4a8c-4d67-96b7-43c2e849e9ad
-     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Avedivina</title>
 <meta name="claude:search" content="Juego de identificación de aves por partidas: una foto se divide en casillas tapadas que se destapan para adivinar la especie entre cuatro opciones de la misma familia. Las especies salen de los registros de iNaturalist cerca del jugador y los nombres son los de eBird en español. Cuatro dificultades con estrellas, un error termina la partida y hay récords por dificultad.">
@@ -77,6 +74,9 @@ button{cursor:pointer}
 .zone .linkbtn{margin-left:6px}
 .startrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .err{color:#ffd2cc;font-size:14px;margin:8px 0 0}
+.err.nameerr:empty{display:none}
+.err.nameerr{max-width:360px;padding:8px 12px;border-radius:8px;background:#b3372f;color:#fff;font-weight:600}
+.start input[type=text].bad{border:2px solid #ff8a80;box-shadow:0 0 0 3px rgba(224,54,43,.35)}
 /* panel de juego */
 .panel{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(16px,2.5vw,26px)}
 .meta{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
@@ -502,15 +502,23 @@ const secs = r => ((r.tEnd || Date.now()) - (r.t0 || Date.now())) / 1000;
 const speed = r => Math.max(0, Math.min(1, (SLOW - secs(r)) / (SLOW - FAST))); // 1 = bono completo, 0 = sin bono
 function deranged(n) { let a; do { a = shuffle([...Array(n).keys()]); } while (n > 1 && a.some((v, i) => v === i) && Math.random() < .95); return a; }
 
+// error del nombre: se muestra justo debajo del campo, lo marca en rojo y lo pone a la vista (en el móvil el botón queda lejos)
+function nameError(msg, val) {
+  const i = $('startName'), ne = $('nameErr');
+  if (!i || !ne) { const e = $('startErr'); if (e) e.textContent = msg; return; }
+  if (val) i.value = val;
+  ne.textContent = msg; i.classList.remove('shake'); void i.offsetWidth; i.classList.add('bad', 'shake');
+  i.scrollIntoView({block: 'center'}); i.focus({preventScroll: true}); i.select();
+}
 async function startRun() {
   const name = st.player.name.trim(), err = $('startErr'), go = $('go');
-  if (name.length < 2) { const i = $('startName'); if (i) { i.focus(); i.classList.add('shake'); } if (err) err.textContent = 'Escribe un nombre de al menos 2 letras.'; return; }
+  if (name.length < 2) { nameError('Escribe un nombre de al menos 2 letras.'); return; }
   if (st.player.regName !== name) {
     go.disabled = true; go.textContent = 'Revisando el nombre…';
     const r = await register(name);
     if (r === 'name_taken' || r === 'bad_name') {
       st.player.name = ''; save(); home();
-      $('startErr').textContent = r === 'name_taken' ? `«${name}» ya lo usa otra persona. Escribe otro nombre.` : 'Ese nombre no es válido. Usa entre 2 y 20 caracteres.';
+      nameError(r === 'name_taken' ? `«${name}» ya lo usa otra persona. Escribe otro nombre.` : 'Ese nombre no es válido. Usa entre 2 y 20 caracteres.', name);
       return;
     }
     // sin conexión: se juega igual y el nombre se registra en la próxima visita
@@ -641,8 +649,9 @@ function home() {
   } else {
     const l = el('label', '', 'Tu nombre para la tabla'); l.htmlFor = 'startName';
     const i = el('input'); i.type = 'text'; i.id = 'startName'; i.maxLength = 20; i.autocomplete = 'nickname'; i.placeholder = 'Ej.: Ana';
-    i.oninput = () => { st.player.name = i.value.trim(); $('pname').value = st.player.name; save(); };
-    s.append(l, i);
+    const ne = el('p', 'err nameerr'); ne.id = 'nameErr'; ne.setAttribute('role', 'alert');
+    i.oninput = () => { st.player.name = i.value.trim(); $('pname').value = st.player.name; save(); ne.textContent = ''; i.classList.remove('bad'); };
+    s.append(l, i, ne);
   }
   const g = el('div', 'diffs');
   for (const d of DIFFS) {
@@ -1006,4 +1015,3 @@ home();
 </script>
 </body>
 </html>
-<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="c12bd5b3-4a8c-4d67-96b7-43c2e849e9ad" data-app-host="app.netlify.com" data-account-tier="free"></script>
