@@ -125,9 +125,7 @@ button{cursor:pointer}
 .result h3{font-size:24px;margin-bottom:4px}
 .result p{margin:0}
 .row:has(.quit){flex-wrap:wrap}
-.btn.nextb{position:relative;overflow:hidden}
-.btn.nextb::after{content:'';position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.14)}
-.btn.nextb .prog{position:absolute;left:0;bottom:0;height:5px;background:#1c1606;opacity:.55;border-radius:0 3px 0 0;transition:width .4s}
+.btn.nextb{background:linear-gradient(90deg,var(--sun) var(--p),#f8dc96 var(--p))}
 .row .btn.quit{flex:1 0 100%;min-height:38px;border:1px solid #b3372f;color:#fff;background:#b3372f;font-size:14px}
 .row .btn.quit:hover{background:#c8463d}
 .row .btn.quit.armed{border-color:#ff8a80;background:#e0362b;box-shadow:0 0 0 3px rgba(224,54,43,.35)}
@@ -539,7 +537,8 @@ const potential = () => worth(R().open.length);
 const nextCost = () => { const k = R().open.length; return k >= N() ? 0 : k ? worth(k) - worth(k + 1) : 0; };
 const penalty = () => Math.round(top() * PENALTY);
 const bonusOn = () => { const run = st.run || (lastOver && lastOver.run); return !!run && D(run.diff).bonus !== false; };
-const opened = run => run.hits * D(run.diff).n ** 2 - run.hidden; // casillas destapadas en las aves acertadas
+// casillas destapadas en toda la partida (aciertos, errores y omitidas); las partidas viejas solo tenían las de los aciertos
+const opened = run => run.opened != null ? run.opened : run.hits * D(run.diff).n ** 2 - run.hidden;
 const secs = r => ((r.tEnd || Date.now()) - (r.t0 || Date.now())) / 1000;
 const speed = r => Math.max(0, Math.min(1, (SLOW - secs(r)) / (SLOW - FAST))); // 1 = bono completo, 0 = sin bono
 function deranged(n) { let a; do { a = shuffle([...Array(n).keys()]); } while (n > 1 && a.some((v, i) => v === i) && Math.random() < .95); return a; }
@@ -565,7 +564,7 @@ async function startRun() {
     }
     // sin conexión: se juega igual y el nombre se registra en la próxima visita
   }
-  st.run = {gid: uuid(), diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, round: null, t: Date.now()}; save();
+  st.run = {gid: uuid(), diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, opened: 0, round: null, t: Date.now()}; save();
   logGame(st.run, false);
   nextBird();
 }
@@ -632,6 +631,7 @@ function skip() {
 }
 function closeBird() {
   const run = st.run;
+  if (run.opened != null) run.opened += R().open.length; // cuenta las casillas de esta ave, la acierte o no
   if (run.bird >= BIRDS) finish();
   else { save(); render(); $('next').focus({preventScroll: true}); }
 }
@@ -650,10 +650,10 @@ function finish() {
 function endRun() {
   const run = st.run; if (!run) return;
   const b = st.best[run.diff];
-  st.games.unshift({diff: run.diff, score: run.score, birds: run.hits, of: run.bird, hidden: run.hidden, t: Date.now()});
+  st.games.unshift({diff: run.diff, score: run.score, birds: run.hits, of: run.bird, hidden: run.hidden, opened: opened(run), t: Date.now()});
   st.games = st.games.slice(0, 30);
   if (run.score > b.score || (run.score === b.score && run.score > 0 && (D(run.diff).bonus === false || run.hidden > b.hidden))) { // en Polluelo, el empate más reciente gana
-    Object.assign(b, {score: run.score, hits: run.hits, hidden: run.hidden}); run.rec = true;
+    Object.assign(b, {score: run.score, hits: run.hits, hidden: run.hidden, opened: opened(run)}); run.rec = true;
   }
   submitScore(run.diff); logGame(run, true);
   st.run = null; save(); stats(); hist(); boardUI();
@@ -797,12 +797,11 @@ function render() {
   updateValue(); stats();
 }
 
-// «Siguiente ave» con una barra abajo que se va llenando con las aves ya jugadas (sin el número en el texto)
+// «Siguiente ave»: el botón se va llenando de amarillo fuerte con las aves jugadas (sin el número en el texto)
 function nextBtn(done) {
   const nx = el('button', 'btn pri nextb', 'Siguiente ave'); nx.id = 'next'; nx.type = 'button';
-  const pct = Math.max(0, Math.min(1, done / BIRDS)) * 100;
-  const bar = el('span', 'prog'); bar.style.width = pct + '%'; bar.setAttribute('aria-hidden', 'true'); nx.append(bar);
   nx.setAttribute('aria-label', `Siguiente ave (llevas ${done} de ${BIRDS})`);
+  nx.style.setProperty('--p', Math.max(0, Math.min(BIRDS, done)) / BIRDS * 100 + '%');
   return nx;
 }
 function updateValue() {
@@ -936,7 +935,7 @@ async function submitScore(diff) {
   const b = st.best[diff];
   if (!DB.url || !st.player.regName || !b.score) return;
   try {
-    const r = await rpc('submit_run', {p_id: st.player.id, p_secret: st.player.secret, p_diff: diff, p_score: b.score, p_hits: b.hits, p_hidden: b.hidden});
+    const r = await rpc('submit_run', {p_id: st.player.id, p_secret: st.player.secret, p_diff: diff, p_score: b.score, p_hits: b.hits, p_hidden: b.hidden, p_opened: b.opened != null ? b.opened : null});
     if (r === 'ok') { b.synced = b.score + ':' + b.hidden; save(); if (tab === diff) boardUI(); }
   } catch {}
 }
@@ -955,7 +954,7 @@ async function fetchBoard(diff) {
     const ex = cur.rec ? id : null;
     curRank = await rpc('rank_for_run20', {p_diff: diff, p_score: cur.score, p_hidden: cur.hidden, p_exclude: ex});
     if (ex) rows = rows.filter(r => r.player_id !== ex);
-    const row = {name: st.player.regName || st.player.name || 'Tú', best_score: cur.score, best_hits: cur.hits, best_hidden: cur.hidden, cur: true};
+    const row = {name: st.player.regName || st.player.name || 'Tú', best_score: cur.score, best_hits: cur.hits, best_hidden: cur.hidden, best_opened: opened(cur), cur: true};
     rows = [...rows.slice(0, curRank - 1), row, ...rows.slice(curRank - 1)];
     if (curRank > TOP) tail.push(Object.assign(row, {rank: curRank}));
     cur.place = curRank;
@@ -964,7 +963,7 @@ async function fetchBoard(diff) {
   // el récord guardado del jugador, si no está entre los primeros (y no es esta misma partida)
   if (st.player.regName && me.score && !(cur && cur.rec) && !rows.some(r => r.player_id === id)) {
     const pr = await rpc('player_rank20', {p_diff: diff, p_id: id}).catch(() => null);
-    if (pr) tail.push({rank: pr + (curRank && curRank <= pr ? 1 : 0), name: st.player.regName, best_score: me.score, best_hits: me.hits, best_hidden: me.hidden, me: true});
+    if (pr) tail.push({rank: pr + (curRank && curRank <= pr ? 1 : 0), name: st.player.regName, best_score: me.score, best_hits: me.hits, best_hidden: me.hidden, best_opened: me.opened, me: true});
   }
   tail.sort((a, b) => a.rank - b.rank).forEach((r, i) => { r.gap = r.rank !== (i ? tail[i - 1].rank : TOP) + 1; rows.push(r); });
   return rows;
@@ -975,11 +974,11 @@ async function boardUI() {
   const box = $('board2'), rows = await fetchBoard(tab).catch(() => null), me = st.best[tab];
   box.innerHTML = '';
   const tb = el('table'), hd = el('tr');
-  for (const [h, c, t] of [['#', 'n'], ['Nombre', ''], ['Puntos', 'n'], ['Aves', 'n', `Aves acertadas de ${BIRDS}`], ['Destapadas', 'n', 'Casillas que destapó en las aves que acertó']]) {
+  for (const [h, c, t] of [['#', 'n'], ['Nombre', ''], ['Puntos', 'n'], ['Aves', 'n', `Aves acertadas de ${BIRDS}`], ['Destapadas', 'n', 'Casillas que destapó en toda la partida']]) {
     const th = el('th', c, h); if (t) th.title = t; hd.append(th);
   }
   tb.append(hd);
-  const list = rows || (me.score ? [{name: st.player.name || 'Tú', best_score: me.score, best_hits: me.hits, best_hidden: me.hidden, me: true}] : []);
+  const list = rows || (me.score ? [{name: st.player.name || 'Tú', best_score: me.score, best_hits: me.hits, best_hidden: me.hidden, best_opened: me.opened, me: true}] : []);
   list.forEach((r, i) => {
     if (r.gap) { const g = el('tr'); const c = el('td', 'empty', '…'); c.colSpan = 5; g.append(c); tb.append(g); }
     const tr = el('tr', r.cur ? 'cur' : r.me || r.player_id === st.player.id ? 'me' : '');
@@ -991,7 +990,7 @@ async function boardUI() {
       nm.insertBefore(document.createTextNode(' '), nm.firstChild.nextSibling); nm.insertBefore(m, nm.firstChild.nextSibling.nextSibling); // justo después del nombre
     }
     tr.append(rk, nm, el('td', 'n', fmt(r.best_score)),
-      el('td', 'n', `${r.best_hits}/${BIRDS}`), el('td', 'n', fmt(r.best_hits * D(tab).n ** 2 - r.best_hidden))); tb.append(tr);
+      el('td', 'n', `${r.best_hits}/${BIRDS}`), el('td', 'n', fmt(r.best_opened != null ? r.best_opened : r.best_hits * D(tab).n ** 2 - r.best_hidden))); tb.append(tr);
   });
   if (list.length) box.append(tb); else box.append(el('p', 'empty', 'Todavía no hay puntajes en esta dificultad.'));
   const pl = $('rankPlace'), cur = curRun();
