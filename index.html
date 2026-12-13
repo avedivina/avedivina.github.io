@@ -425,7 +425,7 @@ async function inat(path) {
    en al menos 2 días de este mes en los últimos 3 años). Si esa lista aún se está armando o falla, se usa
    iNaturalist filtrado al mismo mes, y se vuelve a preguntar a eBird cada 20 s, entre ave y ave. */
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-let pool = null, poolSig = '', poolSrc = '', poolAsked = 0, poolWin = null;
+let pool = null, poolSig = '', poolSrc = '', poolAsked = 0, poolWin = null, poolInatKm = 0;
 const ENOUGH = 80; // especies mínimas para que las aves no se repitan tanto
 function toPool(pairs) { // [[sci, n], ...] -> especies conocidas, sin repetir
   const out = [], seen = new Set();
@@ -443,8 +443,20 @@ async function fromEbird(c, month) {
     return {list: toPool(d.species), sparse: !!d.sparse, growing: !!d.growing, from: d.from, to: d.to, radius: d.radius};
   } catch { return null; } finally { clearTimeout(t); }
 }
+// Zonas con muy pocos registros (p. ej. el centro de un municipio grande en plena selva): se amplía el radio
+// hasta tener ENOUGH especies, para que en una partida de 20 aves ninguna se repita y las partidas varíen.
+const INAT_KM = [50, 100, 200];
 async function fromInat(c, month) {
-  const q = `observations/species_counts?lat=${c.lat}&lng=${c.lng}&radius=${c.radius}&iconic_taxa=Aves&quality_grade=research&per_page=500`;
+  let best = await fromInatAt(c, c.radius, month), km = c.radius;
+  for (const r of INAT_KM) {
+    if (best.length >= ENOUGH) break;
+    if (r <= c.radius) continue;
+    const l = await fromInatAt(c, r, month); if (l.length > best.length) { best = l; km = r; }
+  }
+  poolInatKm = km; return best;
+}
+async function fromInatAt(c, radius, month) {
+  const q = `observations/species_counts?lat=${c.lat}&lng=${c.lng}&radius=${radius}&iconic_taxa=Aves&quality_grade=research&per_page=500`;
   // De lo más estricto a lo más amplio, hasta tener ENOUGH especies: este mes vistas 2+ veces, este mes,
   // todo el año vistas 2+ veces, todo el año. Así las zonas con pocos registros no quedan con unas pocas aves.
   const get = async extra => toPool((await inat(q + extra)).results.filter(r => r.taxon.rank === 'species').map(r => [r.taxon.name, r.count]));
@@ -468,14 +480,14 @@ async function loadPool() {
   const eb = await fromEbird(c, month);
   if (eb) poolWin = {from: eb.from, to: eb.to, radius: eb.radius};
   // Si el mes tiene pocas aves en eBird, la función amplía las fechas por quincenas (16 nov - 15 ene, ...).
-  if (eb && !eb.sparse && (!eb.growing || eb.list.length >= 40)) {
+  if (eb && eb.list.length >= ENOUGH) { // con menos especies, las partidas se repetirían: se completa con iNaturalist
     pool = eb.list; poolSig = sig; poolSrc = eb.growing ? 'grow' : 'ebird'; whereUI(); return pool;
   }
   if (!eb && pool && sig === poolSig) return pool; // seguimos con iNaturalist hasta que eBird esté listo
   // eBird aún no está listo, o aun con todo el año tiene pocas aves: se completa con iNaturalist
   const list = await fromInat(c, month), seen = new Set(), mix = [];
   for (const s of [...(eb ? eb.list : []), ...list]) if (!seen.has(s.sci)) { seen.add(s.sci); mix.push(s); }
-  if (mix.length < 4) throw new Error('Hay muy pocas especies registradas en esta zona. Amplía el radio en Ajustes o elige otro lugar.');
+  if (mix.length < BIRDS + 3) throw new Error('Hay muy pocas especies registradas cerca de este lugar. Elige un lugar más cercano a un pueblo o ciudad.');
   pool = mix; poolSig = sig; poolSrc = !eb ? 'inat' : eb.growing ? 'mixgrow' : 'mix'; whereUI(); return pool;
 }
 
@@ -579,10 +591,15 @@ async function nextBird() {
   try {
     await loadPool();
     const fit = pool.filter(s => pool.filter(o => kin(s, o)).length >= 3);
-    const base = fit.length >= 40 ? fit : pool;
+    const base = fit.length >= 3 * BIRDS ? fit : pool; // al menos 3 partidas sin repetir aves
     // Al azar entre las aves posibles de la zona; dentro de una misma partida no se repite ninguna.
     const used = new Set(run.used || []);
-    let cands = shuffle(base.filter(s => !used.has(s.sci))); if (!cands.length) cands = shuffle(base);
+    // y, para que cada partida sea distinta, primero las que nunca han salido y luego las que hace más tiempo no salen
+    // (por grupos de 20, así el orden sigue siendo al azar dentro de cada grupo)
+    const hist = st.recentSp || [], age = new Map(hist.map((x, i) => [x, Math.floor((hist.length - 1 - i) / BIRDS)]));
+    const old = s => age.has(s.sci) ? -age.get(s.sci) : -Infinity; // más negativo = hace más tiempo (o nunca)
+    let cands = shuffle(base.filter(s => !used.has(s.sci))).sort((a, b) => old(a) - old(b));
+    if (!cands.length) cands = shuffle(base);
     let sp = null, ph = null;
     for (const c of cands.slice(0, 8)) { ph = await photoFor(c.sci).catch(() => null); if (ph) { sp = c; break; } }
     if (!sp) throw new Error('No encontré fotos para las aves de esta zona. Inténtalo de nuevo.');
@@ -593,7 +610,7 @@ async function nextBird() {
     st.run.bird++;
     st.run.round = {sci: sp.sci, opts: shuffle([sp, ...distractors(sp)]).map(s => s.sci), ph,
       order: d.mix ? deranged(n2) : [...Array(n2).keys()], open: [], done: false, ok: false, pts: 0, t0: 0};
-    run.used = [...used, sp.sci]; run.shown = [...new Set([...(run.shown || []), ...st.run.round.opts])];
+    run.used = [...used, sp.sci]; st.recentSp = [...(st.recentSp || []).filter(x => x !== sp.sci), sp.sci].slice(-300); run.shown = [...new Set([...(run.shown || []), ...st.run.round.opts])];
     save();
     busy = false; render();
   } catch (e) {
@@ -1032,6 +1049,8 @@ function whereUI() {
     : poolSrc === 'mixgrow' ? `En ${mes} hay pocos registros en eBird a ${c.radius} km; mientras se suman más kilómetros y fechas vecinas, se completan con iNaturalist (${n} especies).`
     : poolSrc === 'mix' ? `Esta zona tiene pocos registros en eBird aun en todo el año: se suman las aves registradas en iNaturalist (${n} especies).`
     : `Las aves son las reportadas en ${mes} en la zona según eBird (Cornell Lab of Ornithology).`;
+  if (pool && poolSrc !== 'ebird' && poolSrc !== 'grow' && poolInatKm > c.radius)
+    $('src').textContent += ` Cerca de este punto hay pocos registros, así que se suman las aves registradas en iNaturalist hasta a ${poolInatKm} km.`;
   $('radius').value = String(c.radius);
   const ls = $('loc');
   if (!ls.options.length) for (const [v, t] of LOCALES) { const o = el('option', '', t); o.value = v; ls.append(o); }
