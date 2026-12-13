@@ -125,6 +125,9 @@ button{cursor:pointer}
 .result h3{font-size:24px;margin-bottom:4px}
 .result p{margin:0}
 .row:has(.quit){flex-wrap:wrap}
+.btn.nextb{position:relative;overflow:hidden}
+.btn.nextb::after{content:'';position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.14)}
+.btn.nextb .prog{position:absolute;left:0;bottom:0;height:5px;background:#1c1606;opacity:.55;border-radius:0 3px 0 0;transition:width .4s}
 .row .btn.quit{flex:1 0 100%;min-height:38px;border:1px solid #b3372f;color:#fff;background:#b3372f;font-size:14px}
 .row .btn.quit:hover{background:#c8463d}
 .row .btn.quit.armed{border-color:#ff8a80;background:#e0362b;box-shadow:0 0 0 3px rgba(224,54,43,.35)}
@@ -757,7 +760,7 @@ function render() {
   const res = $('result'), row = $('row'); res.innerHTML = ''; row.innerHTML = '';
   if (!r.done) {
     res.className = 'result';
-    const nx = el('button', 'btn pri', 'Siguiente ave'); nx.id = 'next'; nx.disabled = true; nx.title = 'Se activa cuando respondes u omites el ave';
+    const nx = nextBtn(run.bird - 1); nx.disabled = true; nx.title = 'Se activa cuando respondes u omites el ave';
     const sk = el('button', 'btn', 'Omitir ave'); sk.id = 'skip'; sk.type = 'button'; sk.title = 'Esta ave da 0 puntos'; sk.onclick = skip;
     row.append(nx, sk);
   } else {
@@ -787,13 +790,21 @@ function render() {
       const ag = el('button', 'btn pri', 'Nueva partida'); ag.id = 'again'; ag.onclick = home;
       const cl = el('button', 'btn', 'Ver clasificación'); cl.type = 'button'; cl.onclick = openRank; row.append(ag, cl);
     } else {
-      const nx = el('button', 'btn pri', `Siguiente ave (${run.bird + 1} de ${BIRDS})`); nx.id = 'next'; nx.onclick = nextBird; row.append(nx);
+      const nx = nextBtn(run.bird); nx.onclick = nextBird; row.append(nx);
     }
   }
   if (st.run) row.append(endBtn('quit'));
   updateValue(); stats();
 }
 
+// «Siguiente ave» con una barra abajo que se va llenando con las aves ya jugadas (sin el número en el texto)
+function nextBtn(done) {
+  const nx = el('button', 'btn pri nextb', 'Siguiente ave'); nx.id = 'next'; nx.type = 'button';
+  const pct = Math.max(0, Math.min(1, done / BIRDS)) * 100;
+  const bar = el('span', 'prog'); bar.style.width = pct + '%'; bar.setAttribute('aria-hidden', 'true'); nx.append(bar);
+  nx.setAttribute('aria-label', `Siguiente ave (llevas ${done} de ${BIRDS})`);
+  return nx;
+}
 function updateValue() {
   const run = st.run || (lastOver && lastOver.run), r = run && run.round; if (!r) return;
   const v = $('value');
