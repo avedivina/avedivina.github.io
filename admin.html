@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Panel · Avedivina</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f7f8f3,#0b1712);--paper:light-dark(#ffffff,#13241c);--ink:light-dark(#14231b,#e9efe8);
+ --mute:light-dark(#5b6b61,#9db0a3);--line:light-dark(#dfe5dc,#25392e);--soft:light-dark(#eef3e8,#1a3026);
+ --forest:#14392b;--sun:#f2b134;--ok:#2f8f5b;--bad:#c8463d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.1;margin:0}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.top{background:var(--forest);color:#f3f6ee;padding:14px max(4vw,16px);display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:26px;margin-right:auto}.top h1 span{color:var(--sun)}.top h1 small{font:600 14px Figtree,sans-serif;opacity:.75;margin-left:8px}
+.top .who{font-size:14px;opacity:.8}
+.wrap{max-width:1120px;margin:0 auto;padding:20px max(4vw,16px) 60px}
+.btn{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--sun);border-color:var(--sun);color:#1c1606}
+.btn.ok{background:var(--bad);border-color:var(--bad);color:#fff}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.btn.ghost{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px}
+.login{max-width:400px;margin:8vh auto}
+.login h2{font-size:28px;margin-bottom:6px}
+.login label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+.login input{width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.login .row{margin-top:18px}
+.mute{color:var(--mute)}.small{font-size:14px}
+.err{color:var(--bad);font-weight:600;min-height:1.2em;margin:10px 0 0}
+.note{background:var(--soft);border-radius:10px;padding:10px 12px;margin:12px 0 0;font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.link{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;color:inherit}
+.tabs{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 16px;font-weight:600;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--forest);border-color:var(--forest);color:#fff}
+.badge{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px;text-align:center}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.kpi h3{font:600 14px Figtree,sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.kpi .big{font:700 44px/1.1 Fraunces,serif;margin:8px 0 2px;font-variant-numeric:tabular-nums}
+.kpi ul{list-style:none;padding:0;margin:10px 0 0;font-size:14px;display:grid;gap:3px}
+.kpi li{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:4px}
+.kpi li b{font-variant-numeric:tabular-nums}
+.sec{margin-top:26px}.sec>h2{font-size:22px;margin-bottom:10px}
+.chart{display:grid;grid-template-columns:repeat(14,1fr);gap:6px;align-items:end;height:180px;padding-top:10px}
+.day{display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;font-size:12px;color:var(--mute)}
+.bars{display:flex;gap:2px;align-items:flex-end;height:130px;width:100%;justify-content:center}
+.bars i{display:block;width:42%;max-width:16px;border-radius:4px 4px 0 0;min-height:2px}
+.bars i.p{background:var(--sun)}.bars i.g{background:var(--ok)}
+.legend{display:flex;gap:16px;font-size:14px;margin-top:8px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.filters{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.filters button{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:14px}
+.filters button[aria-pressed=true]{border-color:var(--sun);box-shadow:inset 0 0 0 1px var(--sun)}
+.reps{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.rep{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.rep a.ph{display:block;aspect-ratio:4/3;background:#000}
+.rep a.ph img{width:100%;height:100%;object-fit:contain;display:block}
+.rep .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+.rep h3{font-size:19px}.rep .sci{font-style:italic;color:var(--mute);font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:var(--soft);border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600}
+.chip b{color:var(--bad)}
+.cmts{margin:0;padding:0;list-style:none;font-size:14px;display:grid;gap:6px}
+.cmts li{border-left:3px solid var(--line);padding-left:8px}
+.rep .acts{margin-top:auto;padding-top:8px;flex-wrap:nowrap}.rep .acts .btn{flex:1;padding:0 10px}
+.rep .body a{color:var(--sun)}
+.state{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.state.approved{color:var(--bad)}.state.rejected{color:var(--ok)}
+.empty{padding:30px;text-align:center;color:var(--mute)}
+@media(max-width:560px){.kpi .big{font-size:36px}.chart{gap:3px}.day span{font-size:10px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Ave<span>divina</span><small>Panel</small></h1>
+  <span class="who" id="who"></span>
+  <a class="btn pri play" href="index.html" target="_blank" rel="noopener">▶ Jugar Avedivina</a>
+  <button class="btn ghost" id="out" type="button" hidden>Salir</button>
+</header>
+<main class="wrap" id="app"></main>
+
+<script>
+{
+const DB = {url: 'https://gafxmyihoucbtbwnxaih.supabase.co', key: 'sb_publishable_sg6tlVKxka4PowOStC6PtA_R8dx9fPo'};
+const KEY = 'avedivina-admin';
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const fmt = n => Number(n || 0).toLocaleString('es');
+const when = t => t ? new Date(t).toLocaleString('es', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+const DIFF = {polluelo: 'Polluelo', juvenil: 'Juvenil', adulto: 'Adulto', reproductor: 'Adulto reproductor'};
+const WHY = {no_bird: 'No se ve el ave', low_quality: 'Baja calidad', wrong_species: 'Especie incorrecta', not_live: 'No es un ave viva', other: 'Otro'};
+let ses = JSON.parse(localStorage.getItem(KEY) || 'null'); // {access_token, refresh_token, expires_at, email}
+let tab = 'resumen', status = 'pending', pending = 0;
+
+/* ---------- sesión (Supabase Auth: correo y contraseña) ---------- */
+async function auth(path, body) {
+  const r = await fetch(`${DB.url}/auth/v1/${path}`, {method: 'POST', headers: {apikey: DB.key, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(authMsg(d));
+  return d;
+}
+function authMsg(d) {
+  const m = (d.error_code || d.msg || d.error_description || d.message || '').toLowerCase();
+  if (m.includes('invalid') && m.includes('credential')) return 'Correo o contraseña incorrectos.';
+  if (m.includes('not confirmed') || m.includes('email_not_confirmed')) return 'Primero confirma tu correo: abre el enlace que te llegó.';
+  if (m.includes('already') || m.includes('exists')) return 'Ese correo ya tiene cuenta. Inicia sesión.';
+  if (m.includes('password') && (m.includes('short') || m.includes('weak') || m.includes('least'))) return 'La contraseña es muy corta o muy débil (mínimo 8 caracteres).';
+  if (m.includes('rate') || m.includes('too many')) return 'Demasiados intentos. Espera unos minutos.';
+  return 'No se pudo: ' + (d.msg || d.error_description || d.message || 'error desconocido');
+}
+function keep(d) {
+  ses = {access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || (Date.now() / 1000 + (d.expires_in || 3600)), email: d.user && d.user.email};
+  localStorage.setItem(KEY, JSON.stringify(ses));
+}
+async function token() {
+  if (!ses) return null;
+  if (ses.expires_at * 1000 - Date.now() < 60e3) {
+    try { keep(await auth('token?grant_type=refresh_token', {refresh_token: ses.refresh_token})); }
+    catch { logout(); return null; }
+  }
+  return ses.access_token;
+}
+function logout() { ses = null; localStorage.removeItem(KEY); draw(); }
+async function rpc(fn, body = {}) {
+  const t = await token(); if (!t) throw new Error('nosession');
+  const r = await fetch(`${DB.url}/rest/v1/rpc/${fn}`, {method: 'POST', headers: {apikey: DB.key, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (r.status === 401 || r.status === 403) throw new Error('forbidden');
+  if (!r.ok) throw new Error('Supabase ' + r.status);
+  const x = await r.text(); return x ? JSON.parse(x) : null;
+}
+
+function loginUI(mode = 'in', msg = '') {
+  const app = $('app'); app.innerHTML = '';
+  $('out').hidden = true; $('who').textContent = '';
+  const c = el('form', 'card login');
+  c.append(el('h2', '', mode === 'in' ? 'Entrar al panel' : 'Crear la cuenta del panel'));
+  c.append(el('p', 'mute small', mode === 'in' ? 'Solo para el administrador de Avedivina.' : 'Usa el correo autorizado como administrador. Te llegará un correo para confirmarlo.'));
+  const l1 = el('label', '', 'Correo'), e = el('input'); e.type = 'email'; e.required = true; e.autocomplete = 'username'; e.id = 'em'; l1.htmlFor = 'em';
+  const l2 = el('label', '', 'Contraseña'), p = el('input'); p.type = 'password'; p.required = true; p.minLength = 8; p.id = 'pw'; l2.htmlFor = 'pw';
+  p.autocomplete = mode === 'in' ? 'current-password' : 'new-password';
+  const er = el('p', 'err', msg); er.setAttribute('role', 'alert');
+  const go = el('button', 'btn pri', mode === 'in' ? 'Entrar' : 'Crear cuenta'); go.type = 'submit';
+  const sw = el('button', 'link small', mode === 'in' ? 'Primera vez: crear la cuenta' : 'Ya tengo cuenta: entrar'); sw.type = 'button';
+  sw.onclick = () => loginUI(mode === 'in' ? 'up' : 'in');
+  const row = el('div', 'row'); row.append(go, sw);
+  c.append(l1, e, l2, p, er, row);
+  c.onsubmit = async ev => {
+    ev.preventDefault(); er.textContent = ''; go.disabled = true;
+    try {
+      if (mode === 'in') { keep(await auth('token?grant_type=password', {email: e.value.trim(), password: p.value})); draw(); }
+      else {
+        const d = await auth('signup', {email: e.value.trim(), password: p.value});
+        if (d.access_token) { keep(d); draw(); }
+        else { loginUI('in'); const n = el('p', 'note', 'Cuenta creada. Abre el correo de confirmación que te llegó y luego entra aquí.'); $('app').querySelector('form').append(n); }
+      }
+    } catch (x) { er.textContent = x.message; go.disabled = false; }
+  };
+  app.append(c); e.focus();
+}
+
+/* ---------- panel ---------- */
+async function draw() {
+  if (!ses) return loginUI();
+  $('out').hidden = false; $('who').textContent = ses.email || '';
+  const app = $('app'); app.innerHTML = '';
+  let ok;
+  try { ok = await rpc('is_admin'); } catch (x) { if (x.message === 'nosession') return; ok = null; }
+  if (ok === false) {
+    const c = el('div', 'card login'); c.append(el('h2', '', 'Sin permiso'), el('p', 'mute', 'Esta cuenta no es administradora del juego.'));
+    const b = el('button', 'btn', 'Salir'); b.onclick = logout; c.append(b); app.append(c); return;
+  }
+  if (ok === null) { app.append(el('p', 'err', 'No se pudo conectar con Supabase. Recarga la página.')); return; }
+  const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'tablist');
+  for (const [k, t] of [['resumen', 'Resumen'], ['reportes', 'Reportes de fotos']]) {
+    const b = el('button', '', t); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', tab === k);
+    if (k === 'reportes') { const bd = el('span', 'badge', pending); bd.id = 'badge'; bd.hidden = !pending; b.append(bd); }
+    b.onclick = () => { tab = k; draw(); }; tabs.append(b);
+  }
+  const body = el('div'); body.id = 'body';
+  app.append(tabs, body);
+  try { tab === 'resumen' ? await summary(body) : await reports(body); }
+  catch (x) { body.append(el('p', 'err', x.message === 'forbidden' ? 'Sin permiso.' : 'No se pudieron cargar los datos. ' + x.message)); }
+}
+function setPending(n) { pending = n; const b = $('badge'); if (b) { b.textContent = n; b.hidden = !n; } }
+
+function kpi(title, big, bigLbl, rows) {
+  const c = el('div', 'card kpi'); c.append(el('h3', '', title), el('div', 'big', fmt(big)), el('div', 'mute small', bigLbl));
+  const ul = el('ul'); for (const [l, v] of rows) { const li = el('li'); li.append(el('span', '', l), el('b', '', fmt(v))); ul.append(li); }
+  c.append(ul); return c;
+}
+async function summary(body) {
+  const s = await rpc('admin_stats');
+  setPending(s.reports.pendingPhotos);
+  const k = el('div', 'kpis');
+  k.append(
+    kpi('Personas', s.people.h24, 'en las últimas 24 horas', [['Nuevas en 24 h', s.people.new24], ['Últimos 7 días', s.people.d7], ['Últimos 30 días', s.people.d30], ['Desde el inicio', s.people.total]]),
+    kpi('Partidas', s.games.h24, 'empezadas en las últimas 24 horas', [['Terminadas en 24 h (20 aves)', s.games.done24], ['Empezadas en 7 días', s.games.d7], ['Terminadas en 7 días', s.games.done7], ['Empezadas desde el inicio', s.games.total], ['Terminadas desde el inicio', s.games.doneTotal]]),
+    kpi('Jugadores con nombre', s.registered.total, 'registrados en la tabla', [['Nuevos en 7 días', s.registered.d7], ['Jugaron en 24 h', s.games.players24]]),
+    kpi('Reportes', s.reports.pendingPhotos, 'fotos por revisar', [['Fotos bloqueadas', s.reports.blocked]]));
+  body.append(k, el('p', 'mute small', 'Una «persona» es un navegador o dispositivo: si alguien juega desde el celular y el computador cuenta dos veces.'));
+
+  const sec = el('section', 'sec card'); sec.append(el('h2', '', 'Últimos 14 días'));
+  const ch = el('div', 'chart'), max = Math.max(1, ...s.days.map(d => Math.max(d.people, d.games)));
+  for (const d of s.days) {
+    const day = el('div', 'day'), bars = el('div', 'bars');
+    const p = el('i', 'p'), g = el('i', 'g'); p.style.height = d.people / max * 100 + '%'; g.style.height = d.games / max * 100 + '%';
+    const dt = new Date(d.day + 'T12:00'); day.title = `${dt.toLocaleDateString('es', {weekday: 'long', day: 'numeric', month: 'long'})}: ${d.people} personas, ${d.games} partidas`;
+    bars.append(p, g); day.append(bars, el('span', '', dt.toLocaleDateString('es', {day: 'numeric', month: 'numeric'}))); ch.append(day);
+  }
+  const lg = el('div', 'legend'); lg.innerHTML = '<span><i style="background:var(--sun)"></i>Personas</span><span><i style="background:var(--ok)"></i>Partidas</span>';
+  sec.append(ch, lg); body.append(sec);
+
+  const s2 = el('section', 'sec card'); s2.append(el('h2', '', 'Por dificultad (30 días)'));
+  s2.append(table(['Dificultad', 'Partidas', 'Terminadas', 'Puntos promedio*', 'Aciertos promedio*'],
+    s.byDiff.map(d => [DIFF[d.diff] || d.diff, fmt(d.games), fmt(d.completed), d.avgScore == null ? '—' : fmt(d.avgScore), d.avgHits == null ? '—' : String(d.avgHits).replace('.', ',') + ' / 20']), [1, 2, 3, 4]));
+  s2.append(el('p', 'mute small', '* Solo partidas terminadas (las 20 aves).'));
+  body.append(s2);
+
+  const s3 = el('section', 'sec card'); s3.append(el('h2', '', 'Quién más juega (30 días)'));
+  s3.append(table(['Jugador', 'Partidas', 'Terminadas', 'Mejor puntaje', 'Última partida'],
+    s.topPlayers.map(p => [p.name, fmt(p.games), fmt(p.completed), fmt(p.best), when(p.last)]), [1, 2, 3]));
+  body.append(s3);
+}
+function table(head, rows, num = []) {
+  const w = el('div', 'tablewrap'), t = el('table'), tr = el('tr');
+  head.forEach((h, i) => tr.append(el('th', num.includes(i) ? 'n' : '', h)));
+  const th = el('thead'); th.append(tr); t.append(th);
+  const tb = el('tbody');
+  if (!rows.length) { const r = el('tr'), td = el('td', 'empty', 'Todavía no hay datos.'); td.colSpan = head.length; r.append(td); tb.append(r); }
+  for (const row of rows) { const r = el('tr'); row.forEach((c, i) => r.append(el('td', num.includes(i) ? 'n' : '', c))); tb.append(r); }
+  t.append(tb); w.append(t); return w;
+}
+
+async function reports(body) {
+  const f = el('div', 'filters');
+  for (const [k, t] of [['pending', 'Por revisar'], ['approved', 'Aprobados (fotos bloqueadas)'], ['rejected', 'Rechazados']]) {
+    const b = el('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', status === k); b.onclick = () => { status = k; draw(); }; f.append(b);
+  }
+  body.append(f);
+  const list = await rpc('admin_reports', {p_status: status});
+  if (status === 'pending') setPending(list.length);
+  if (!list.length) { body.append(el('div', 'card empty', status === 'pending' ? 'No hay reportes por revisar.' : 'No hay nada aquí todavía.')); return; }
+  if (status === 'pending') body.append(el('p', 'mute small', 'Aprobar un reporte bloquea la foto: no vuelve a salir en el juego. Rechazarlo la deja como está.'));
+  const g = el('div', 'reps');
+  for (const x of list) g.append(repCard(x));
+  body.append(g);
+}
+function repCard(x) {
+  const c = el('article', 'card rep');
+  const a = el('a', 'ph'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Ver la foto en grande';
+  const im = el('img'); im.src = x.url; im.alt = 'Foto reportada de ' + (x.common || x.sci); im.loading = 'lazy'; a.append(im);
+  const b = el('div', 'body');
+  if (status !== 'pending') b.append(el('span', 'state ' + status, status === 'approved' ? (x.blocked ? 'Bloqueada' : 'Aprobada') : 'Rechazado'));
+  b.append(el('h3', '', x.common || x.sci), el('span', 'sci', x.sci));
+  const ch = el('div', 'chips');
+  for (const [k, n] of Object.entries(x.reasons || {}).sort((p, q) => q[1] - p[1])) { const s = el('span', 'chip', WHY[k] || k); if (n > 1) { s.append(' '); s.append(el('b', '', '×' + n)); } ch.append(s); }
+  b.append(ch);
+  b.append(el('span', 'mute small', `${x.count} ${x.count === 1 ? 'reporte' : 'reportes'} · ${x.count === 1 ? when(x.first) : 'del ' + when(x.first) + ' al ' + when(x.last)}${x.resolved ? ' · revisado ' + when(x.resolved) : ''}`));
+  if (x.comments && x.comments.length) {
+    const ul = el('ul', 'cmts');
+    for (const m of x.comments) { const li = el('li'); li.append(`«${m.text}»`); li.append(el('span', 'mute', ` — ${m.name || 'sin nombre'}`)); ul.append(li); }
+    b.append(ul);
+  }
+  if (x.link) { const l = el('a', 'small', 'Ver en iNaturalist'); l.href = x.link; l.target = '_blank'; l.rel = 'noopener'; b.append(l); }
+  const acts = el('div', 'row acts');
+  if (status === 'pending') {
+    const ap = el('button', 'btn ok', 'Aprobar: ocultar foto'), rj = el('button', 'btn', 'Rechazar');
+    ap.onclick = () => act(c, [ap, rj], () => rpc('admin_resolve', {p_photo: x.photo_id, p_approve: true}), 'Foto bloqueada');
+    rj.onclick = () => act(c, [ap, rj], () => rpc('admin_resolve', {p_photo: x.photo_id, p_approve: false}), 'Reporte rechazado');
+    acts.append(ap, rj);
+  } else if (status === 'approved' && x.blocked) {
+    const ub = el('button', 'btn', 'Desbloquear foto');
+    ub.onclick = () => { if (confirm('¿Desbloquear esta foto? Podrá volver a salir en el juego.')) act(c, [ub], () => rpc('admin_unblock', {p_photo: x.photo_id}), 'Foto desbloqueada'); };
+    acts.append(ub);
+  }
+  if (acts.children.length) b.append(acts);
+  c.append(a, b); return c;
+}
+async function act(card, btns, fn, done) {
+  btns.forEach(b => b.disabled = true);
+  try {
+    const r = await fn(); if (r !== 'ok') throw new Error(r);
+    card.style.opacity = .45; const acts = card.querySelector('.acts'); acts.innerHTML = ''; acts.append(el('b', '', done + ' ✓'));
+    if (status === 'pending') setPending(Math.max(0, pending - 1));
+  } catch (x) { btns.forEach(b => b.disabled = false); alert('No se pudo: ' + x.message); }
+}
+
+$('out').onclick = logout;
+draw();
+}
+</script>
+</body>
+</html>

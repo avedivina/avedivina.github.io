@@ -147,6 +147,22 @@ input[type=text],select{width:100%;min-height:44px;font-size:16px;padding:8px 12
 .ico svg{width:20px;height:20px;fill:currentColor;flex:none}
 .dlg{width:min(600px,calc(100vw - 24px));max-height:min(86vh,720px);overflow:auto;padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink)}
 .dlg::backdrop{background:rgba(6,16,11,.6)}
+.rep{width:min(480px,calc(100vw - 24px))}
+.rep fieldset{border:0;padding:0;margin:14px 0 0}
+.rep legend{font-weight:600;font-size:14px;margin-bottom:6px}
+.rep fieldset label{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0;padding:9px 10px;border-radius:10px;cursor:pointer}
+.rep fieldset label:hover{background:light-dark(#eef3e8,#24453a)}
+.rep input[type=radio]{margin-top:3px;accent-color:var(--sun)}
+.rep textarea{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:light-dark(#fff,#0f2219);color:var(--ink);resize:vertical}
+.rep .opt-l{font-weight:400;color:var(--mute)}
+.repwho{display:flex;gap:12px;align-items:center}
+.repwho img{width:84px;height:64px;object-fit:cover;border-radius:8px;flex:none}
+.repwho b,.repwho i{display:block}.repwho i{color:var(--mute);font-size:14px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:12px;background:#22894f;color:#fff;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .5s}
+.toast.out{opacity:0}
+.repbtn{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;margin-top:12px;padding:0 14px;border-radius:10px;border:1px dashed currentColor;background:rgba(0,0,0,.18);font:inherit;font-size:14px;font-weight:600;color:inherit;cursor:pointer}
+.repbtn:hover:not(:disabled){background:rgba(0,0,0,.32);border-style:solid}
+.repbtn:disabled{border-style:solid;opacity:.75;cursor:default}
 .dlghead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .dlghead h2{font-size:28px}
 .x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:24px;line-height:1}
@@ -160,6 +176,7 @@ tr.me td{font-weight:700}
 tr.cur td{font-weight:700;background:color-mix(in srgb,var(--sun) 28%,var(--paper))}
 tr.cur td:first-child{border-radius:8px 0 0 8px}tr.cur td:last-child{border-radius:0 8px 8px 0}
 .tag.rec{background:var(--line);color:var(--ink)}
+.medal{font-size:20px;line-height:1;display:inline-block;vertical-align:-3px}
 .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--sun);color:#1d1503;vertical-align:1px;white-space:nowrap}
 .hist{list-style:none;padding:0;margin:0;max-height:320px;overflow:auto}
 .hist li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
@@ -286,6 +303,25 @@ tr.cur td:first-child{border-radius:8px 0 0 8px}tr.cur td:last-child{border-radi
   <div class="mine" id="rankMe" hidden></div>
   <div class="tabs" id="tabs"></div>
   <div id="board2"></div>
+</dialog>
+
+<dialog id="report" class="dlg rep" aria-labelledby="repT">
+  <form id="repForm" method="dialog">
+    <div class="dlghead"><h2 id="repT">Reportar foto</h2><button class="x" id="repClose" type="button" aria-label="Cerrar">×</button></div>
+    <div class="repwho"><img id="repImg" alt=""><p><b id="repName"></b><i id="repSci"></i></p></div>
+    <fieldset>
+      <legend>¿Qué problema tiene?</legend>
+      <label><input type="radio" name="why" value="no_bird" required> No se ve el ave, o casi no se ve</label>
+      <label><input type="radio" name="why" value="low_quality"> Foto borrosa o de baja calidad</label>
+      <label><input type="radio" name="why" value="wrong_species"> La especie no es la que dice el juego</label>
+      <label><input type="radio" name="why" value="not_live"> No es un ave viva (ave muerta, en la mano, huevo, pluma, dibujo…)</label>
+      <label><input type="radio" name="why" value="other"> Otro motivo</label>
+    </fieldset>
+    <label for="repNote">Comentario <span class="opt-l">(opcional)</span></label>
+    <textarea id="repNote" maxlength="300" rows="3" placeholder="Ej.: es una hembra de otra especie"></textarea>
+    <p class="err" id="repErr" role="alert"></p>
+    <div class="row"><button class="btn pri" type="submit" id="repSend">Enviar reporte</button><button class="btn" type="button" id="repCancel">Cancelar</button></div>
+  </form>
 </dialog>
 
 <script id="datos-aves">/* INICIO DATOS: generado por herramientas/generar-nombres.py */
@@ -477,12 +513,14 @@ async function photosFor(sci) {
   photoCache.set(sci, list); return list;
 }
 async function photoFor(sci) {
-  const list = await photosFor(sci); if (!list.length) return null;
+  // fuera las fotos bloqueadas desde el panel y las que este jugador ya reportó
+  const hide = new Set([...(st.blocked || []), ...(st.reported || [])]);
+  const list = (await photosFor(sci)).filter(x => !hide.has(x.p.id)); if (!list.length) return null;
   const {p, link, label} = list[Math.random() * list.length | 0];
   const url = p.url.replace('/square.', '/large.');
   const img = new Image();
   await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
-  return {url, w: img.naturalWidth, h: img.naturalHeight, attr: p.attribution || '', link, label};
+  return {id: p.id, url, w: img.naturalWidth, h: img.naturalHeight, attr: p.attribution || '', link, label};
 }
 
 /* ---------- partida ----------
@@ -523,7 +561,8 @@ async function startRun() {
     }
     // sin conexión: se juega igual y el nombre se registra en la próxima visita
   }
-  st.run = {diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, round: null, t: Date.now()}; save();
+  st.run = {gid: uuid(), diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, round: null, t: Date.now()}; save();
+  logGame(st.run, false);
   nextBird();
 }
 async function nextBird() {
@@ -612,7 +651,7 @@ function endRun() {
   if (run.score > b.score || (run.score === b.score && run.score > 0 && (D(run.diff).bonus === false || run.hidden > b.hidden))) { // en Polluelo, el empate más reciente gana
     Object.assign(b, {score: run.score, hits: run.hits, hidden: run.hidden}); run.rec = true;
   }
-  submitScore(run.diff);
+  submitScore(run.diff); logGame(run, true);
   st.run = null; save(); stats(); hist(); boardUI();
 }
 
@@ -702,7 +741,9 @@ function render() {
   $('meta').innerHTML = stars(d.stars);
   $('meta').append(el('b', '', d.name), el('span', '', `${n * n} casillas${d.mix ? ' en desorden' : ''} · ×${String(d.mult).replace('.', ',')}`));
   const c = $('credit'); c.textContent = '';
-  if (r.done) { c.append('Foto: ' + ph.attr + ' · '); const a = el('a', '', ph.label); a.href = ph.link; a.target = '_blank'; a.rel = 'noopener'; c.append(a); }
+  if (r.done) {
+    c.append('Foto: ' + ph.attr + ' · '); const a = el('a', '', ph.label); a.href = ph.link; a.target = '_blank'; a.rel = 'noopener'; c.append(a);
+  }
   else c.textContent = 'Foto de iNaturalist. El crédito aparece al terminar la ronda.';
   const o = $('opts'); o.innerHTML = '';
   r.opts.forEach((sci, i) => {
@@ -729,6 +770,11 @@ function render() {
     else res.append(el('h3', '', r.pts ? `No era esa ${fmt(r.pts)}` : 'No era esa'),
       el('p', '', `Era ${com(r.sci)}. ${r.pts ? `Responder mal resta ${fmt(-r.pts)} pts.` : 'Responder mal resta puntos, pero tu total no baja de 0.'}`));
     if (!r.ended) res.append(el('span', 'sci', r.sci));
+    if (!r.ended && r.ph.id && DB.url) { // con el ave ya resuelta se puede reportar la foto
+      const sent = (st.reported || []).includes(r.ph.id);
+      const rb = el('button', 'repbtn', sent ? '✓ Foto reportada. Gracias.' : '⚑ Reportar problema con la foto'); rb.type = 'button'; rb.disabled = sent;
+      rb.onclick = () => openReport(r); res.append(rb);
+    }
     if (last) {
       res.append(el('h3', r.ended ? '' : 'sum', r.ended ? 'Partida terminada' : 'Fin de la partida'),
         el('p', '', `${fmt(run.score)} pts en ${d.name}: acertaste ${run.hits} de ${run.bird} aves y destapaste ${fmt(opened(run))} casillas.${run.rec ? ' ¡Nuevo récord!' : ''}`));
@@ -808,7 +854,7 @@ async function rpc(fn, body) {
     const r = await fetch(`${DB.url}/rest/v1/rpc/${fn}`, {method: 'POST', signal: ctl.signal,
       headers: {apikey: DB.key, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (!r.ok) throw new Error('Supabase ' + r.status);
-    return r.json();
+    const t = await r.text(); return t ? JSON.parse(t) : null; // las funciones sin respuesta devuelven cuerpo vacío
   } finally { clearTimeout(to); }
 }
 /* Registra o renombra al jugador. Devuelve ok | name_taken | bad_name | forbidden | offline */
@@ -819,6 +865,55 @@ async function register(name) {
     if (r === 'ok') { st.player.regName = name; save(); syncAll(); }
     return r;
   } catch { return 'offline'; }
+}
+/* ---------- estadísticas de uso y reportes de fotos (panel de administración) ---------- */
+// Visitas: el id anónimo del navegador, como mucho una vez por hora. Partidas: al empezar y al terminar (o al abandonarlas).
+function logVisit() {
+  if (!DB.url || Date.now() - (st.visitAt || 0) < 3600e3) return;
+  rpc('log_visit', {p_id: st.player.id}).then(() => { st.visitAt = Date.now(); save(); }).catch(() => {});
+}
+function logGame(run, done) {
+  if (!DB.url || !run || !run.gid) return;
+  rpc('log_game', {p_game: run.gid, p_id: st.player.id, p_diff: run.diff, p_birds: run.bird, p_hits: run.hits, p_score: run.score,
+    p_done: done, p_completed: done && run.bird >= BIRDS}).catch(() => {});
+}
+// Fotos bloqueadas desde el panel: se guardan en el navegador y se refrescan cada 10 minutos.
+function loadBlocked() {
+  if (!DB.url) return;
+  rpc('blocked_photo_ids', {}).then(ids => { if (Array.isArray(ids)) { st.blocked = ids.map(Number); save(); } }).catch(() => {});
+  setTimeout(loadBlocked, 600e3);
+}
+const REP_ERR = {dup: 'Ya habías reportado esta foto.', limit: 'Llegaste al máximo de reportes por hoy. Gracias por ayudar.', bad: 'No se pudo enviar el reporte.'};
+let repRound = null;
+function openReport(r) {
+  repRound = r;
+  const f = $('repForm'); f.reset(); $('repErr').textContent = '';
+  $('repImg').src = r.ph.url; $('repName').textContent = com(r.sci); $('repSci').textContent = r.sci;
+  $('repSend').disabled = false; $('repSend').textContent = 'Enviar reporte';
+  $('report').showModal();
+}
+async function sendReport(e) {
+  e.preventDefault();
+  const r = repRound, why = $('repForm').elements.why.value;
+  if (!r || !why) { $('repErr').textContent = 'Elige un motivo.'; return; }
+  $('repSend').disabled = true; $('repSend').textContent = 'Enviando…';
+  let res;
+  try {
+    res = await rpc('report_photo', {p_id: st.player.id, p_photo: r.ph.id, p_url: r.ph.url, p_link: r.ph.link, p_sci: r.sci, p_common: com(r.sci),
+      p_reason: why, p_comment: $('repNote').value.trim()});
+  } catch { res = 'offline'; }
+  if (res === 'ok' || res === 'dup') {
+    st.reported = [...new Set([...(st.reported || []), r.ph.id])].slice(-500); save(); // este jugador no la vuelve a ver
+    $('report').close(); render();
+    toast(res === 'ok' ? 'Gracias. Revisaremos la foto.' : REP_ERR.dup);
+  } else {
+    $('repSend').disabled = false; $('repSend').textContent = 'Enviar reporte';
+    $('repErr').textContent = res === 'offline' ? 'Sin conexión. Inténtalo de nuevo.' : REP_ERR[res] || REP_ERR.bad;
+  }
+}
+function toast(msg) {
+  const t = el('div', 'toast', msg); t.setAttribute('role', 'status'); document.body.append(t);
+  setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3200);
 }
 async function submitScore(diff) {
   const b = st.best[diff];
@@ -872,7 +967,13 @@ async function boardUI() {
     if (r.gap) { const g = el('tr'); const c = el('td', 'empty', '…'); c.colSpan = 5; g.append(c); tb.append(g); }
     const tr = el('tr', r.cur ? 'cur' : r.me || r.player_id === st.player.id ? 'me' : '');
     const nm = el('td', '', r.name); if (r.cur) nm.append(' ', el('span', 'tag', 'Esta partida')); else if (r.me) nm.append(' ', el('span', 'tag rec', 'Tu récord'));
-    tr.append(el('td', 'n', String(r.rank || i + 1)), nm, el('td', 'n', fmt(r.best_score)),
+    const pos = r.rank || i + 1, rk = el('td', 'n', String(pos));
+    if (pos <= 3) { // corona para el primero, medallas de plata y bronce para el 2.º y el 3.º
+      const [ic, lb] = [['👑', 'Primer puesto'], ['🥈', 'Segundo puesto: medalla de plata'], ['🥉', 'Tercer puesto: medalla de bronce']][pos - 1];
+      const m = el('span', 'medal', ic); m.title = lb; m.setAttribute('role', 'img'); m.setAttribute('aria-label', lb);
+      nm.insertBefore(document.createTextNode(' '), nm.firstChild.nextSibling); nm.insertBefore(m, nm.firstChild.nextSibling.nextSibling); // justo después del nombre
+    }
+    tr.append(rk, nm, el('td', 'n', fmt(r.best_score)),
       el('td', 'n', `${r.best_hits}/${BIRDS}`), el('td', 'n', fmt(r.best_hits * D(tab).n ** 2 - r.best_hidden))); tb.append(tr);
   });
   if (list.length) box.append(tb); else box.append(el('p', 'empty', 'Todavía no hay puntajes en esta dificultad.'));
@@ -967,7 +1068,9 @@ const openRank = () => {
   if (rankDlg.showModal) rankDlg.showModal(); else rankDlg.setAttribute('open', '');
 };
 $('rankOpen').onclick = openRank; $('rankOpen2').onclick = openRank;
-$('rankClose').onclick = () => rankDlg.close ? rankDlg.close() : rankDlg.removeAttribute('open');
+$('repForm').onsubmit = sendReport;
+$('repClose').onclick = $('repCancel').onclick = () => $('report').close();
+$('rankClose').onclick =() => rankDlg.close ? rankDlg.close() : rankDlg.removeAttribute('open');
 rankDlg.addEventListener('click', e => { // tocar fuera del cuadro lo cierra
   if (e.target !== rankDlg || !rankDlg.close) return;
   const r = rankDlg.getBoundingClientRect();
@@ -1009,8 +1112,9 @@ whereUI(); hist(); boardUI();
 // Al abrir: registra el nombre si quedó pendiente (sin conexión) y sube récords que no alcanzaron a subir.
 if (st.player.name && st.player.regName !== st.player.name) register(st.player.name); else syncAll();
 // Recargar la página durante una partida la descarta y vuelve a la pantalla de inicio.
-if (st.run) { st.run = null; save(); }
+if (st.run) { logGame(st.run, true); st.run = null; save(); }
 home();
+logVisit(); loadBlocked();
 }
 </script>
 </body>
