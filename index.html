@@ -160,7 +160,8 @@ input[type=text],select{width:100%;min-height:44px;font-size:16px;padding:8px 12
 .repwho b,.repwho i{display:block}.repwho i{color:var(--mute);font-size:14px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:12px;background:#22894f;color:#fff;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .5s}
 .toast.out{opacity:0}
-.repbtn{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;margin-top:12px;padding:0 14px;border-radius:10px;border:1px dashed currentColor;background:rgba(0,0,0,.18);font:inherit;font-size:14px;font-weight:600;color:inherit;cursor:pointer}
+.sciline{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.repbtn{flex:none;display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:99px;border:1px dashed currentColor;background:rgba(0,0,0,.18);font:inherit;font-size:13px;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}
 .repbtn:hover:not(:disabled){background:rgba(0,0,0,.32);border-style:solid}
 .repbtn:disabled{border-style:solid;opacity:.75;cursor:default}
 .dlghead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -769,11 +770,16 @@ function render() {
     else if (r.skip) res.append(el('h3', '', 'Ave omitida'), el('p', '', `Era ${com(r.sci)}. Esta ave da 0 puntos.`));
     else res.append(el('h3', '', r.pts ? `No era esa ${fmt(r.pts)}` : 'No era esa'),
       el('p', '', `Era ${com(r.sci)}. ${r.pts ? `Responder mal resta ${fmt(-r.pts)} pts.` : 'Responder mal resta puntos, pero tu total no baja de 0.'}`));
-    if (!r.ended) res.append(el('span', 'sci', r.sci));
-    if (!r.ended && r.ph.id && DB.url) { // con el ave ya resuelta se puede reportar la foto
-      const sent = (st.reported || []).includes(r.ph.id);
-      const rb = el('button', 'repbtn', sent ? '✓ Foto reportada. Gracias.' : '⚑ Reportar problema con la foto'); rb.type = 'button'; rb.disabled = sent;
-      rb.onclick = () => openReport(r); res.append(rb);
+    if (!r.ended) {
+      // nombre científico y, en la misma línea, el botón pequeño para reportar la foto (así no empuja hacia abajo «Siguiente ave»)
+      const ln = el('div', 'sciline'); ln.append(el('span', 'sci', r.sci));
+      if (r.ph.id && DB.url) {
+        const sent = (st.reported || []).includes(r.ph.id);
+        const rb = el('button', 'repbtn', sent ? '✓ Reportada' : '⚑ Reportar foto'); rb.type = 'button'; rb.disabled = sent;
+        rb.title = sent ? 'Ya reportaste esta foto. Gracias.' : 'Reportar un problema con esta foto';
+        rb.onclick = () => openReport(r); ln.append(rb);
+      }
+      res.append(ln);
     }
     if (last) {
       res.append(el('h3', r.ended ? '' : 'sum', r.ended ? 'Partida terminada' : 'Fin de la partida'),
