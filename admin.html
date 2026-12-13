@@ -79,6 +79,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .state{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .state.approved{color:var(--bad)}.state.rejected{color:var(--ok)}
 .empty{padding:30px;text-align:center;color:var(--mute)}
+.msgs{display:grid;gap:12px}
+.msg{display:grid;gap:8px}
+.msg .head{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.msg .head b{font-size:17px}
+.msg .text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:16px}
+.msg .acts{display:flex;gap:8px;flex-wrap:wrap}
+.msg a{color:var(--sun)}
+.chip.k-bug{background:#f6d6d3;color:#7a1d16}.chip.k-suggestion{background:#d9efdf;color:#15502c}.chip.k-question{background:#dbe7f7;color:#1c3f6e}
+.msg.new{border-left:4px solid var(--sun)}
 @media(max-width:560px){.kpi .big{font-size:36px}.chart{gap:3px}.day span{font-size:10px}}
 </style>
 </head>
@@ -102,7 +111,8 @@ const when = t => t ? new Date(t).toLocaleString('es', {day: 'numeric', month: '
 const DIFF = {polluelo: 'Polluelo', juvenil: 'Juvenil', adulto: 'Adulto', reproductor: 'Adulto reproductor'};
 const WHY = {no_bird: 'No se ve el ave', low_quality: 'Baja calidad', wrong_species: 'Especie incorrecta', not_live: 'No es un ave viva', other: 'Otro'};
 let ses = JSON.parse(localStorage.getItem(KEY) || 'null'); // {access_token, refresh_token, expires_at, email}
-let tab = 'resumen', status = 'pending', pending = 0;
+let tab = 'resumen', status = 'pending', pending = 0, mstatus = 'new', unread = 0;
+const KIND = {suggestion: 'Idea o sugerencia', bug: 'Algo no funciona', question: 'Pregunta', other: 'Otra cosa'};
 
 /* ---------- sesión (Supabase Auth: correo y contraseña) ---------- */
 async function auth(path, body) {
@@ -183,16 +193,19 @@ async function draw() {
   }
   if (ok === null) { app.append(el('p', 'err', 'No se pudo conectar con Supabase. Recarga la página.')); return; }
   const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'tablist');
-  for (const [k, t] of [['resumen', 'Resumen'], ['reportes', 'Reportes de fotos']]) {
+  unread = await rpc('admin_messages_new').catch(() => unread);
+  for (const [k, t] of [['resumen', 'Resumen'], ['reportes', 'Reportes de fotos'], ['mensajes', 'Mensajes']]) {
     const b = el('button', '', t); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', tab === k);
     if (k === 'reportes') { const bd = el('span', 'badge', pending); bd.id = 'badge'; bd.hidden = !pending; b.append(bd); }
+    if (k === 'mensajes') { const bd = el('span', 'badge', unread); bd.id = 'mbadge'; bd.hidden = !unread; b.append(bd); }
     b.onclick = () => { tab = k; draw(); }; tabs.append(b);
   }
   const body = el('div'); body.id = 'body';
   app.append(tabs, body);
-  try { tab === 'resumen' ? await summary(body) : await reports(body); }
+  try { tab === 'resumen' ? await summary(body) : tab === 'reportes' ? await reports(body) : await messages(body); }
   catch (x) { body.append(el('p', 'err', x.message === 'forbidden' ? 'Sin permiso.' : 'No se pudieron cargar los datos. ' + x.message)); }
 }
+function setUnread(n) { unread = n; const b = $('mbadge'); if (b) { b.textContent = n; b.hidden = !n; } }
 function setPending(n) { pending = n; const b = $('badge'); if (b) { b.textContent = n; b.hidden = !n; } }
 
 function kpi(title, big, bigLbl, rows) {
@@ -208,7 +221,7 @@ async function summary(body) {
     kpi('Personas', s.people.h24, 'en las últimas 24 horas', [['Nuevas en 24 h', s.people.new24], ['Últimos 7 días', s.people.d7], ['Últimos 30 días', s.people.d30], ['Desde el inicio', s.people.total]]),
     kpi('Partidas', s.games.h24, 'empezadas en las últimas 24 horas', [['Terminadas en 24 h (20 aves)', s.games.done24], ['Empezadas en 7 días', s.games.d7], ['Terminadas en 7 días', s.games.done7], ['Empezadas desde el inicio', s.games.total], ['Terminadas desde el inicio', s.games.doneTotal]]),
     kpi('Jugadores con nombre', s.registered.total, 'registrados en la tabla', [['Nuevos en 7 días', s.registered.d7], ['Jugaron en 24 h', s.games.players24]]),
-    kpi('Reportes', s.reports.pendingPhotos, 'fotos por revisar', [['Fotos bloqueadas', s.reports.blocked]]));
+    kpi('Reportes', s.reports.pendingPhotos, 'fotos por revisar', [['Fotos bloqueadas', s.reports.blocked], ['Mensajes sin leer', unread]]));
   body.append(k, el('p', 'mute small', 'Una «persona» es un navegador o dispositivo: si alguien juega desde el celular y el computador cuenta dos veces.'));
 
   const sec = el('section', 'sec card'); sec.append(el('h2', '', 'Últimos 14 días'));
@@ -295,6 +308,50 @@ async function act(card, btns, fn, done) {
     card.style.opacity = .45; const acts = card.querySelector('.acts'); acts.innerHTML = ''; acts.append(el('b', '', done + ' ✓'));
     if (status === 'pending') setPending(Math.max(0, pending - 1));
   } catch (x) { btns.forEach(b => b.disabled = false); alert('No se pudo: ' + x.message); }
+}
+
+/* ---------- mensajes de los jugadores ---------- */
+async function messages(body) {
+  const f = el('div', 'filters');
+  for (const [k, t] of [['new', 'Nuevos'], ['read', 'Leídos'], ['archived', 'Archivados']]) {
+    const b = el('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', mstatus === k); b.onclick = () => { mstatus = k; draw(); }; f.append(b);
+  }
+  body.append(f);
+  const list = await rpc('admin_messages', {p_status: mstatus});
+  if (mstatus === 'new') setUnread(list.length);
+  if (!list.length) { body.append(el('div', 'card empty', mstatus === 'new' ? 'No hay mensajes nuevos.' : 'No hay nada aquí todavía.')); return; }
+  const g = el('div', 'msgs');
+  for (const m of list) g.append(msgCard(m));
+  body.append(g);
+}
+function contactLink(c) {
+  if (/^\S+@\S+\.\S+$/.test(c)) { const a = el('a', '', c); a.href = 'mailto:' + c + '?subject=' + encodeURIComponent('Tu mensaje sobre Avedivina'); return a; }
+  const d = c.replace(/[^\d+]/g, '');
+  if (d.replace('+', '').length >= 10) { const a = el('a', '', c + ' (WhatsApp)'); a.href = 'https://wa.me/' + d.replace('+', ''); a.target = '_blank'; a.rel = 'noopener'; return a; }
+  return el('span', '', c);
+}
+function msgCard(m) {
+  const c = el('article', 'card msg' + (m.status === 'new' ? ' new' : ''));
+  const h = el('div', 'head');
+  h.append(el('b', '', m.name || 'Sin nombre'), el('span', 'chip k-' + m.kind, KIND[m.kind] || m.kind),
+    el('span', 'mute small', `${when(m.at)} · ${fmt(m.games)} ${m.games === 1 ? 'partida' : 'partidas'}`));
+  c.append(h, el('p', 'text', m.body));
+  const ct = el('div', 'small');
+  if (m.contact) { ct.append('Responder a: '); ct.append(contactLink(m.contact)); } else ct.append(el('span', 'mute', 'No dejó cómo responderle.'));
+  c.append(ct);
+  const acts = el('div', 'acts'), btns = [];
+  const mk = (t, to, done) => { const b = el('button', 'btn', t); b.type = 'button'; btns.push(b);
+    b.onclick = async () => {
+      btns.forEach(x => x.disabled = true);
+      try { const r = await rpc('admin_message_set', {p_msg: m.id, p_status: to}); if (r !== 'ok') throw new Error(r);
+        c.style.opacity = .45; acts.innerHTML = ''; acts.append(el('b', '', done + ' ✓'));
+        if (m.status === 'new') setUnread(Math.max(0, unread - 1)); else if (to === 'new') setUnread(unread + 1);
+      } catch (x) { btns.forEach(y => y.disabled = false); alert('No se pudo: ' + x.message); }
+    }; acts.append(b); };
+  if (m.status === 'new') { mk('Marcar como leído', 'read', 'Leído'); mk('Archivar', 'archived', 'Archivado'); }
+  else if (m.status === 'read') { mk('Archivar', 'archived', 'Archivado'); mk('Volver a nuevos', 'new', 'Vuelto a nuevos'); }
+  else mk('Sacar del archivo', 'read', 'Movido a leídos');
+  c.append(acts); return c;
 }
 
 $('out').onclick = logout;

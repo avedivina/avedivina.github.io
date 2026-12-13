@@ -161,6 +161,9 @@ input[type=text],select{width:100%;min-height:44px;font-size:16px;padding:8px 12
 .repwho b,.repwho i{display:block}.repwho i{color:var(--mute);font-size:14px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:12px;background:#22894f;color:#fff;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:opacity .5s}
 .toast.out{opacity:0}
+.foot{max-width:1100px;margin:28px auto 36px;padding:0 16px;text-align:center;color:var(--mute)}
+.foot p{margin:0 0 10px}
+.rep input[type=text]{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:light-dark(#fff,#0f2219);color:var(--ink)}
 .sciline{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .repbtn{flex:none;display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:99px;border:1px dashed currentColor;background:rgba(0,0,0,.18);font:inherit;font-size:13px;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}
 .repbtn:hover:not(:disabled){background:rgba(0,0,0,.32);border-style:solid}
@@ -300,6 +303,11 @@ tr.cur td:first-child{border-radius:8px 0 0 8px}tr.cur td:last-child{border-radi
   </div>
 </section>
 
+<footer class="foot">
+  <p>¿Encontraste un error, tienes una idea o una pregunta?</p>
+  <button class="btn" type="button" id="contactOpen">✉ Contactar al desarrollador</button>
+</footer>
+
 <dialog id="rank" class="dlg" aria-labelledby="rankT">
   <div class="dlghead"><h2 id="rankT">Clasificación</h2><button class="x" id="rankClose" type="button" aria-label="Cerrar">×</button></div>
   <div class="mine" id="rankMe" hidden></div>
@@ -323,6 +331,26 @@ tr.cur td:first-child{border-radius:8px 0 0 8px}tr.cur td:last-child{border-radi
     <textarea id="repNote" maxlength="300" rows="3" placeholder="Ej.: es una hembra de otra especie"></textarea>
     <p class="err" id="repErr" role="alert"></p>
     <div class="row"><button class="btn pri" type="submit" id="repSend">Enviar reporte</button><button class="btn" type="button" id="repCancel">Cancelar</button></div>
+  </form>
+</dialog>
+
+<dialog id="contact" class="dlg rep" aria-labelledby="ctT">
+  <form id="ctForm" method="dialog">
+    <div class="dlghead"><h2 id="ctT">Contactar al desarrollador</h2><button class="x" id="ctClose" type="button" aria-label="Cerrar">×</button></div>
+    <p class="note">Tu mensaje le llega directamente a quien hace Avedivina.</p>
+    <fieldset>
+      <legend>¿Sobre qué es?</legend>
+      <label><input type="radio" name="kind" value="suggestion" required> Una idea o sugerencia</label>
+      <label><input type="radio" name="kind" value="bug"> Algo no funciona bien</label>
+      <label><input type="radio" name="kind" value="question"> Una pregunta</label>
+      <label><input type="radio" name="kind" value="other"> Otra cosa</label>
+    </fieldset>
+    <label for="ctBody">Mensaje</label>
+    <textarea id="ctBody" maxlength="1000" rows="5" required placeholder="Escribe aquí tu mensaje"></textarea>
+    <label for="ctContact">Correo o WhatsApp <span class="opt-l">(opcional, solo si quieres que te respondan)</span></label>
+    <input type="text" id="ctContact" maxlength="120" autocomplete="email">
+    <p class="err" id="ctErr" role="alert"></p>
+    <div class="row"><button class="btn pri" type="submit" id="ctSend">Enviar mensaje</button><button class="btn" type="button" id="ctCancel">Cancelar</button></div>
   </form>
 </dialog>
 
@@ -944,6 +972,28 @@ async function sendReport(e) {
     $('repErr').textContent = res === 'offline' ? 'Sin conexión. Inténtalo de nuevo.' : REP_ERR[res] || REP_ERR.bad;
   }
 }
+/* Contactar al desarrollador: los mensajes llegan al panel de administración */
+const CT_ERR = {limit: 'Ya enviaste varios mensajes hoy. Inténtalo de nuevo mañana.', bad: 'No se pudo enviar. Revisa que el mensaje tenga al menos 5 letras.'};
+function openContact() {
+  $('ctForm').reset(); $('ctErr').textContent = '';
+  $('ctSend').disabled = false; $('ctSend').textContent = 'Enviar mensaje';
+  $('contact').showModal();
+}
+async function sendContact(e) {
+  e.preventDefault();
+  const kind = $('ctForm').elements.kind.value, body = $('ctBody').value.trim();
+  if (!kind) { $('ctErr').textContent = 'Elige sobre qué es el mensaje.'; return; }
+  if (body.length < 5) { $('ctErr').textContent = 'Escribe tu mensaje (al menos 5 letras).'; return; }
+  $('ctSend').disabled = true; $('ctSend').textContent = 'Enviando…';
+  let res;
+  try {
+    res = DB.url ? await rpc('send_message', {p_id: st.player.id, p_name: st.player.regName || st.player.name || '', p_kind: kind, p_body: body,
+      p_contact: $('ctContact').value.trim(), p_page: location.origin + location.pathname}) : 'offline';
+  } catch { res = 'offline'; }
+  if (res === 'ok') { $('contact').close(); toast('¡Gracias! Tu mensaje fue enviado.'); return; }
+  $('ctSend').disabled = false; $('ctSend').textContent = 'Enviar mensaje';
+  $('ctErr').textContent = res === 'offline' ? 'Sin conexión. Inténtalo de nuevo.' : CT_ERR[res] || CT_ERR.bad;
+}
 function toast(msg) {
   const t = el('div', 'toast', msg); t.setAttribute('role', 'status'); document.body.append(t);
   setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3200);
@@ -1104,6 +1154,9 @@ const openRank = () => {
 };
 $('rankOpen').onclick = openRank; $('rankOpen2').onclick = openRank;
 $('repForm').onsubmit = sendReport;
+$('contactOpen').onclick = openContact;
+$('ctForm').onsubmit = sendContact;
+$('ctClose').onclick = $('ctCancel').onclick = () => $('contact').close();
 $('repClose').onclick = $('repCancel').onclick = () => $('report').close();
 $('rankClose').onclick =() => rankDlg.close ? rankDlg.close() : rankDlg.removeAttribute('open');
 rankDlg.addEventListener('click', e => { // tocar fuera del cuadro lo cierra
