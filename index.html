@@ -628,7 +628,9 @@ async function startRun() {
     }
     // sin conexión: se juega igual y el nombre se registra en la próxima visita
   }
-  st.run = {gid: uuid(), diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, opened: 0, round: null, t: Date.now()}; save();
+  st.run = {gid: uuid(), diff: st.cfg.diff, score: 0, bird: 0, hits: 0, hidden: 0, opened: 0, round: null, t: Date.now()};
+  st.outbox = [...(st.outbox || []).filter(j => !j.open), {gid: st.run.gid, diff: st.run.diff, open: true, calls: [['start_run20', {p_diff: st.run.diff}]]}];
+  save(); flush();
   logGame(st.run, false);
   nextBird();
 }
@@ -667,6 +669,7 @@ async function nextBird() {
     st.run.bird++;
     st.run.round = {sci: sp.sci, opts: shuffle([sp, ...distractors(sp, opts)]).map(s => s.sci), ph,
       order: d.mix ? deranged(n2) : [...Array(n2).keys()], open: [], done: false, ok: false, pts: 0, t0: 0};
+    tell(run, 'run_bird_shown', {p_n: st.run.bird, p_sci: sp.sci, p_opts: st.run.round.opts});
     run.used = [...used, sp.sci]; st.recentSp = [...(st.recentSp || []).filter(x => x !== sp.sci), sp.sci].slice(-300); run.shown = [...new Set([...(run.shown || []), ...st.run.round.opts])];
     save();
     busy = false; render();
@@ -696,6 +699,7 @@ function answer(sci) {
   } else r.pts = -Math.min(penalty(), run.score); // el total de la partida nunca baja de 0
   run.score += r.pts;
   markReview(r.sci, !r.ok);
+  tell(run, 'run_bird_answer', {p_n: run.bird, p_pick: sci, p_opened: r.open.length, p_secs: secs(r)});
   closeBird();
 }
 // Omitir: el ave da 0 puntos y se pasa a la siguiente.
@@ -703,6 +707,7 @@ function skip() {
   const r = R(); if (!r || r.done) return;
   r.tEnd = Date.now(); r.done = true; r.ok = false; r.skip = true; r.pts = 0;
   markReview(r.sci, true);
+  tell(st.run, 'run_bird_answer', {p_n: st.run.bird, p_pick: null, p_opened: r.open.length, p_secs: null});
   closeBird();
 }
 function closeBird() {
@@ -732,7 +737,7 @@ function endRun() {
   if (run.score > b.score || (run.score === b.score && run.score > 0 && (D(run.diff).bonus === false || run.hidden > b.hidden))) { // en Polluelo, el empate más reciente gana
     Object.assign(b, {score: run.score, hits: run.hits, hidden: run.hidden, opened: opened(run)}); run.rec = true;
   }
-  submitScore(run.diff); logGame(run, true);
+  tell(run, 'finish_run20', {}, true); logGame(run, true);
   st.run = null; save(); stats(); hist(); boardUI();
 }
 
@@ -1048,15 +1053,33 @@ function toast(msg) {
   const t = el('div', 'toast', msg); t.setAttribute('role', 'status'); document.body.append(t);
   setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3200);
 }
-async function submitScore(diff) {
-  const b = st.best[diff];
-  if (!DB.url || !st.player.regName || !b.score) return;
-  try {
-    const r = await rpc('submit_run', {p_id: st.player.id, p_secret: st.player.secret, p_diff: diff, p_score: b.score, p_hits: b.hits, p_hidden: b.hidden, p_opened: b.opened != null ? b.opened : null});
-    if (r === 'ok') { b.synced = b.score + ':' + b.hidden; save(); if (tab === diff) boardUI(); }
-  } catch {}
+/* Partida verificada: el servidor recibe cada ave (con sus opciones) y cada respuesta, y calcula él mismo los puntos
+   que van a la tabla con las reglas de supabase/migraciones/2026-12-13a-partidas-verificadas.sql.
+   Las llamadas esperan en st.outbox y salen en orden; sin conexión se reintentan al volver (o en la próxima visita). */
+function tell(run, fn, args, last) {
+  const job = (st.outbox || []).find(j => j.gid === run.gid); if (!job) return;
+  job.calls.push([fn, args]); if (last) { job.open = false; job.score = run.score; }
+  save(); flush();
 }
-function syncAll() { for (const d of DIFFS) { const b = st.best[d.id]; if (b.score && b.synced !== b.score + ':' + b.hidden) submitScore(d.id); } }
+let flushing = false;
+async function flush() {
+  if (flushing || !DB.url || !st.player.regName) return; // sin nombre registrado el servidor no conoce al jugador todavía
+  flushing = true;
+  try {
+    while (st.outbox && st.outbox.length) {
+      const job = st.outbox[0];
+      if (!job.calls.length) { if (job.open) break; st.outbox.shift(); save(); continue; }
+      const [fn, args] = job.calls[0];
+      let r;
+      try { r = await rpc(fn, {p_id: st.player.id, p_secret: st.player.secret, p_game: job.gid, ...args}); }
+      catch { setTimeout(flush, 30e3); break; } // sin conexión: se reintenta en 30 s
+      if ((r && r.status || r) !== 'ok') { st.outbox.shift(); save(); continue; } // el servidor no la aceptó: esa partida no entra en la tabla
+      job.calls.shift(); save();
+      if (fn === 'finish_run20' && tab === job.diff) boardUI();
+    }
+  } finally { flushing = false; }
+}
+function syncAll() { flush(); }
 // Partida recién terminada que se está mostrando en la tabla (aunque no se guarde por no ser el récord del jugador).
 const curRun = () => { const lo = !st.run && lastOver && lastOver.run; return lo && !lo.review && lo.diff === tab && lo.score > 0 ? lo : null; };
 const TOP = 10; // puestos que muestra la tabla; el récord del jugador y esta partida, si quedan fuera, van al final
@@ -1247,10 +1270,10 @@ $('placeQ').oninput = e => {
 };
 
 whereUI(); hist(); boardUI();
-// Al abrir: registra el nombre si quedó pendiente (sin conexión) y sube récords que no alcanzaron a subir.
+// Recargar la página durante una partida la descarta y vuelve a la pantalla de inicio (y no llega a la tabla).
+if (st.run) { logGame(st.run, true); st.run = null; st.outbox = (st.outbox || []).filter(j => !j.open); save(); }
+// Al abrir: registra el nombre si quedó pendiente (sin conexión) y manda las partidas que no alcanzaron a llegar al servidor.
 if (st.player.name && st.player.regName !== st.player.name) register(st.player.name); else syncAll();
-// Recargar la página durante una partida la descarta y vuelve a la pantalla de inicio.
-if (st.run) { logGame(st.run, true); st.run = null; save(); }
 home();
 logVisit(); loadBlocked();
 }
