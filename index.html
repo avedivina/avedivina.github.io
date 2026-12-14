@@ -73,6 +73,9 @@ button{cursor:pointer}
 .zone{font-size:14px;color:#cfe0d5;margin:0 0 14px}
 .zone .linkbtn{margin-left:6px}
 .startrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.start .revnote{color:#cfe0d5;max-width:560px}
+.start .btn.rev{background:transparent;border-color:rgba(255,255,255,.45);color:#fff}
+.start .btn.rev:hover:not(:disabled){border-color:var(--sun)}
 .err{color:#ffd2cc;font-size:14px;margin:8px 0 0}
 .err.nameerr:empty{display:none}
 .err.nameerr{max-width:360px;padding:8px 12px;border-radius:8px;background:#b3372f;color:#fff;font-weight:600}
@@ -523,8 +526,8 @@ async function loadPool() {
    Solo se elige como respuesta un ave con al menos 3 parientes así en la zona; si ninguna cumple, se usa el mismo orden. */
 const genus = s => s.sci.split(' ')[0];
 const kin = (a, b) => a.sci !== b.sci && (genus(a) === genus(b) || a.fam === b.fam);
-function distractors(sp) {
-  const others = pool.filter(s => s.sci !== sp.sci && com(s.sci) !== com(sp.sci));
+function distractors(sp, list = pool) {
+  const others = list.filter(s => s.sci !== sp.sci && com(s.sci) !== com(sp.sci));
   const tiers = [others.filter(s => genus(s) === genus(sp)), others.filter(s => genus(s) !== genus(sp) && s.fam === sp.fam),
     others.filter(s => s.fam !== sp.fam && s.ord === sp.ord), others.filter(s => s.ord !== sp.ord)];
   const pick = [];
@@ -580,9 +583,30 @@ const bonusOn = () => { const run = st.run || (lastOver && lastOver.run); return
 // casillas destapadas en toda la partida (aciertos, errores y omitidas); las partidas viejas solo tenían las de los aciertos
 const opened = run => run.opened != null ? run.opened : run.hits * D(run.diff).n ** 2 - run.hidden;
 const secs = r => ((r.tEnd || Date.now()) - (r.t0 || Date.now())) / 1000;
+const len = run => run.len || BIRDS; // aves de la partida: 20, o menos en un repaso
 const speed = r => Math.max(0, Math.min(1, (SLOW - secs(r)) / (SLOW - FAST))); // 1 = bono completo, 0 = sin bono
 function deranged(n) { let a; do { a = shuffle([...Array(n).keys()]); } while (n > 1 && a.some((v, i) => v === i) && Math.random() < .95); return a; }
 
+/* ---------- repaso ----------
+   st.review = [{sci, n, t}]: aves que fallaste u omitiste (n = cuántas veces). Un ave sale de la lista cuando la aciertas,
+   en una partida normal o en un repaso. El repaso usa la dificultad elegida, no da récords ni sube a la tabla. */
+const REVIEW_MAX = 100;
+const reviewList = () => (st.review || []).filter(x => TAX ? TAX.has(x.sci) : true);
+function markReview(sci, missed) {
+  const all = st.review || [], old = all.find(x => x.sci === sci), list = all.filter(x => x.sci !== sci);
+  if (missed) list.push({sci, n: (old ? old.n : 0) + 1, t: Date.now()});
+  st.review = list.slice(-REVIEW_MAX);
+}
+const asSp = sci => { const t = TAX.get(sci); return {sci, fam: t.fam, ord: t.ord, count: 0}; };
+async function startReview() {
+  await names().catch(() => {});
+  // primero las que más has fallado; entre iguales, al azar
+  const q = shuffle(reviewList()).sort((a, b) => b.n - a.n).map(x => x.sci);
+  if (!q.length) return home();
+  st.run = {gid: uuid(), diff: st.cfg.diff, review: true, queue: q, len: Math.min(BIRDS, q.length),
+    score: 0, bird: 0, hits: 0, hidden: 0, opened: 0, round: null, t: Date.now()}; save();
+  nextBird();
+}
 // error del nombre: se muestra justo debajo del campo, lo marca en rojo y lo pone a la vista (en el móvil el botón queda lejos)
 function nameError(msg, val) {
   const i = $('startName'), ne = $('nameErr');
@@ -613,7 +637,7 @@ async function startRun() {
 async function nextBird() {
   if (busy || !st.run) return;
   if (R() && !R().done) return; // no se puede saltar un ave
-  if (st.run.bird >= BIRDS) return;
+  if (st.run.bird >= len(st.run)) return;
   busy = true; view = 'play';
   const run = st.run;
   st.run.round = null; save();
@@ -630,15 +654,20 @@ async function nextBird() {
     const old = s => age.has(s.sci) ? -age.get(s.sci) : -Infinity; // más negativo = hace más tiempo (o nunca)
     let cands = shuffle(base.filter(s => !used.has(s.sci))).sort((a, b) => old(a) - old(b));
     if (!cands.length) cands = shuffle(base);
+    // repaso: las aves salen de tu lista, en su orden; las opciones incorrectas, de la zona y de la misma lista
+    const extra = run.review ? run.queue.filter(x => TAX.has(x)).map(asSp) : [];
+    const opts = run.review ? [...extra, ...pool.filter(s => !run.queue.includes(s.sci))] : pool;
+    if (run.review) cands = extra.filter(s => !used.has(s.sci));
     let sp = null, ph = null;
-    for (const c of cands.slice(0, 8)) { ph = await photoFor(c.sci).catch(() => null); if (ph) { sp = c; break; } }
-    if (!sp) throw new Error('No encontré fotos para las aves de esta zona. Inténtalo de nuevo.');
+    for (const c of run.review ? cands : cands.slice(0, 8)) { ph = await photoFor(c.sci).catch(() => null); if (ph) { sp = c; break; } }
+    if (!sp && run.review && run.bird) { busy = false; run.len = run.bird; finish(); return; } // no quedan aves con foto: se cierra el repaso
+    if (!sp) throw new Error(run.review ? 'No encontré fotos para las aves de tu lista de repaso. Inténtalo de nuevo.' : 'No encontré fotos para las aves de esta zona. Inténtalo de nuevo.');
     // la foto se descarga antes de mostrar el ave, para que el reloj no corra mientras carga
     await new Promise(res => { const im = new Image(); im.onload = im.onerror = res; im.src = ph.url; setTimeout(res, 8000); });
     if (st.run !== run) { busy = false; return; } // la partida se terminó mientras cargaba
     const d = D(st.run.diff), n2 = d.n ** 2;
     st.run.bird++;
-    st.run.round = {sci: sp.sci, opts: shuffle([sp, ...distractors(sp)]).map(s => s.sci), ph,
+    st.run.round = {sci: sp.sci, opts: shuffle([sp, ...distractors(sp, opts)]).map(s => s.sci), ph,
       order: d.mix ? deranged(n2) : [...Array(n2).keys()], open: [], done: false, ok: false, pts: 0, t0: 0};
     tell(run, 'run_bird_shown', {p_n: st.run.bird, p_sci: sp.sci, p_opts: st.run.round.opts});
     run.used = [...used, sp.sci]; st.recentSp = [...(st.recentSp || []).filter(x => x !== sp.sci), sp.sci].slice(-300); run.shown = [...new Set([...(run.shown || []), ...st.run.round.opts])];
@@ -669,6 +698,7 @@ function answer(sci) {
     run.hits++; run.hidden += N() - r.open.length;
   } else r.pts = -Math.min(penalty(), run.score); // el total de la partida nunca baja de 0
   run.score += r.pts;
+  markReview(r.sci, !r.ok);
   tell(run, 'run_bird_answer', {p_n: run.bird, p_pick: sci, p_opened: r.open.length, p_secs: secs(r)});
   closeBird();
 }
@@ -676,13 +706,14 @@ function answer(sci) {
 function skip() {
   const r = R(); if (!r || r.done) return;
   r.tEnd = Date.now(); r.done = true; r.ok = false; r.skip = true; r.pts = 0;
+  markReview(r.sci, true);
   tell(st.run, 'run_bird_answer', {p_n: st.run.bird, p_pick: null, p_opened: r.open.length, p_secs: null});
   closeBird();
 }
 function closeBird() {
   const run = st.run;
   if (run.opened != null) run.opened += R().open.length; // cuenta las casillas de esta ave, la acierte o no
-  if (run.bird >= BIRDS) finish();
+  if (run.bird >= len(run)) finish();
   else { save(); render(); $('next').focus({preventScroll: true}); }
 }
 // Cierra la partida, muestra el resumen y abre la tabla.
@@ -694,11 +725,12 @@ function finish() {
   endRun();
   if (r) { lastOver = {run}; view = 'play'; render(); $('again').focus({preventScroll: true}); }
   else { home(); lastOver = {run}; } // se terminó mientras cargaba un ave
-  setTimeout(() => { if (lastOver && lastOver.run === run) openRank(); }, r && !r.ended ? 1800 : 0); // deja ver la última ave y abre la tabla
+  if (!run.review) setTimeout(() => { if (lastOver && lastOver.run === run) openRank(); }, r && !r.ended ? 1800 : 0); // deja ver la última ave y abre la tabla
 }
 // Cierra la partida (al terminar las 20 aves o con «Terminar partida») y guarda el récord si lo es.
 function endRun() {
   const run = st.run; if (!run) return;
+  if (run.review) { st.run = null; save(); stats(); return; } // el repaso no da récords ni sube a la tabla
   const b = st.best[run.diff];
   st.games.unshift({diff: run.diff, score: run.score, birds: run.hits, of: run.bird, hidden: run.hidden, opened: opened(run), t: Date.now()});
   st.games = st.games.slice(0, 30);
@@ -769,7 +801,15 @@ function home() {
   }
   s.append(z);
   const row = el('div', 'startrow'), go = el('button', 'btn pri', 'Empezar partida'); go.type = 'button'; go.id = 'go';
-  go.disabled = st.cfg.lat == null; go.onclick = startRun; row.append(go); s.append(row);
+  go.disabled = st.cfg.lat == null; go.onclick = () => startRun(); row.append(go);
+  const nr = reviewList().length;
+  if (nr) {
+    const rv = el('button', 'btn rev', `Repasar falladas (${nr})`); rv.type = 'button'; rv.id = 'review';
+    rv.title = 'Vuelve a jugar las aves que fallaste u omitiste. No cuenta para la tabla.';
+    rv.disabled = st.cfg.lat == null; rv.onclick = startReview; row.append(rv);
+  }
+  s.append(row);
+  if (nr) s.append(el('p', 'note revnote', `Tienes ${nr === 1 ? '1 ave' : nr + ' aves'} para repasar: las que fallaste u omitiste. Cada una sale de la lista cuando la aciertas. El repaso no cuenta para la tabla.`));
   const e = el('p', 'err'); e.id = 'startErr'; s.append(e);
   b.append(s); stats();
 }
@@ -793,6 +833,7 @@ function render() {
     t.append(el('span', 'face cov', String(i + 1)), img); b.append(t);
   });
   $('meta').innerHTML = stars(d.stars);
+  if (run.review) $('meta').append(el('span', 'tag', 'Repaso'));
   $('meta').append(el('b', '', d.name), el('span', '', `${n * n} casillas${d.mix ? ' en desorden' : ''} · ×${String(d.mult).replace('.', ',')}`));
   const c = $('credit'); c.textContent = '';
   if (r.done) {
@@ -810,7 +851,7 @@ function render() {
   const res = $('result'), row = $('row'); res.innerHTML = ''; row.innerHTML = '';
   if (!r.done) {
     res.className = 'result';
-    const nx = nextBtn(run.bird - 1); nx.disabled = true; nx.title = 'Se activa cuando respondes u omites el ave';
+    const nx = nextBtn(run.bird - 1, len(run)); nx.disabled = true; nx.title = 'Se activa cuando respondes u omites el ave';
     const sk = el('button', 'btn', 'Omitir ave'); sk.id = 'skip'; sk.type = 'button'; sk.title = 'Esta ave da 0 puntos'; sk.onclick = skip;
     row.append(nx, sk);
   } else {
@@ -823,6 +864,7 @@ function render() {
     else if (r.skip) res.append(el('h3', '', 'Ave omitida'), el('p', '', `Era ${com(r.sci)}. Esta ave da 0 puntos.`));
     else res.append(el('h3', '', r.pts ? `No era esa ${fmt(r.pts)}` : 'No era esa'),
       el('p', '', `Era ${com(r.sci)}. ${r.pts ? `Responder mal resta ${fmt(-r.pts)} pts.` : 'Responder mal resta puntos, pero tu total no baja de 0.'}`));
+    if (run.review && !r.ended) res.append(el('p', 'note', r.ok ? 'Sale de tu lista de repaso.' : 'Sigue en tu lista de repaso.'));
     if (!r.ended) {
       // nombre científico y, en la misma línea, el botón pequeño para reportar la foto (así no empuja hacia abajo «Siguiente ave»)
       const ln = el('div', 'sciline'); ln.append(el('span', 'sci', r.sci));
@@ -834,13 +876,20 @@ function render() {
       }
       res.append(ln);
     }
-    if (last) {
+    if (last && run.review) {
+      const left = reviewList().length;
+      res.append(el('h3', r.ended ? '' : 'sum', 'Fin del repaso'),
+        el('p', '', `Acertaste ${run.hits} de ${run.bird} aves. ${left ? `Te ${left === 1 ? 'queda 1 ave' : `quedan ${left} aves`} por repasar.` : '¡Tu lista de repaso quedó vacía!'}`));
+      const ag = el('button', 'btn pri', left ? 'Repasar otra vez' : 'Nueva partida'); ag.id = 'again'; ag.type = 'button'; ag.onclick = left ? startReview : home;
+      row.append(ag);
+      if (left) { const hm = el('button', 'btn', 'Volver al inicio'); hm.type = 'button'; hm.onclick = home; row.append(hm); }
+    } else if (last) {
       res.append(el('h3', r.ended ? '' : 'sum', r.ended ? 'Partida terminada' : 'Fin de la partida'),
         el('p', '', `${fmt(run.score)} pts en ${d.name}: acertaste ${run.hits} de ${run.bird} aves y destapaste ${fmt(opened(run))} casillas.${run.rec ? ' ¡Nuevo récord!' : ''}`));
       const ag = el('button', 'btn pri', 'Nueva partida'); ag.id = 'again'; ag.onclick = home;
       const cl = el('button', 'btn', 'Ver clasificación'); cl.type = 'button'; cl.onclick = openRank; row.append(ag, cl);
     } else {
-      const nx = nextBtn(run.bird); nx.onclick = nextBird; row.append(nx);
+      const nx = nextBtn(run.bird, len(run)); nx.onclick = nextBird; row.append(nx);
     }
   }
   if (st.run) row.append(endBtn('quit'));
@@ -848,10 +897,10 @@ function render() {
 }
 
 // «Siguiente ave»: el botón se va llenando de amarillo fuerte con las aves jugadas (sin el número en el texto)
-function nextBtn(done) {
+function nextBtn(done, of = BIRDS) {
   const nx = el('button', 'btn pri nextb', 'Siguiente ave'); nx.id = 'next'; nx.type = 'button';
-  nx.setAttribute('aria-label', `Siguiente ave (llevas ${done} de ${BIRDS})`);
-  nx.style.setProperty('--p', Math.max(0, Math.min(BIRDS, done)) / BIRDS * 100 + '%');
+  nx.setAttribute('aria-label', `Siguiente ave (llevas ${done} de ${of})`);
+  nx.style.setProperty('--p', Math.max(0, Math.min(of, done)) / of * 100 + '%');
   return nx;
 }
 function updateValue() {
@@ -884,11 +933,12 @@ setInterval(() => { if (view === 'play') tick(); }, 250);
 
 function stats() {
   const run = st.run || (lastOver && lastOver.run), diff = run ? run.diff : st.cfg.diff;
-  $('sScore').textContent = fmt(run ? run.score : 0); $('sBird').textContent = `${run ? run.bird : 0}/${BIRDS}`;
+  $('sScore').textContent = fmt(run ? run.score : 0); $('sBird').textContent = `${run ? run.bird : 0}/${run ? len(run) : BIRDS}`;
   $('sBest').textContent = fmt(st.best[diff].score);
   const box = $('runBox'); box.innerHTML = '';
   if (st.run) {
-    const p = el('p', 'note', `Partida en curso: ${D(st.run.diff).name}, ave ${st.run.bird} de ${BIRDS}, ${fmt(st.run.score)} pts. Terminarla guarda los puntos que lleves.`);
+    const p = el('p', 'note', st.run.review ? `Repaso en curso: ave ${st.run.bird} de ${len(st.run)}.`
+      : `Partida en curso: ${D(st.run.diff).name}, ave ${st.run.bird} de ${BIRDS}, ${fmt(st.run.score)} pts. Terminarla guarda los puntos que lleves.`);
     box.append(p, endBtn());
   }
 }
@@ -939,7 +989,7 @@ function logVisit() {
   rpc('log_visit', {p_id: st.player.id}).then(() => { st.visitAt = Date.now(); save(); }).catch(() => {});
 }
 function logGame(run, done) {
-  if (!DB.url || !run || !run.gid) return;
+  if (!DB.url || !run || !run.gid || run.review) return;
   rpc('log_game', {p_game: run.gid, p_id: st.player.id, p_diff: run.diff, p_birds: run.bird, p_hits: run.hits, p_score: run.score,
     p_done: done, p_completed: done && run.bird >= BIRDS}).catch(() => {});
 }
@@ -1031,7 +1081,7 @@ async function flush() {
 }
 function syncAll() { flush(); }
 // Partida recién terminada que se está mostrando en la tabla (aunque no se guarde por no ser el récord del jugador).
-const curRun = () => { const lo = !st.run && lastOver && lastOver.run; return lo && lo.diff === tab && lo.score > 0 ? lo : null; };
+const curRun = () => { const lo = !st.run && lastOver && lastOver.run; return lo && !lo.review && lo.diff === tab && lo.score > 0 ? lo : null; };
 const TOP = 10; // puestos que muestra la tabla; el récord del jugador y esta partida, si quedan fuera, van al final
 async function fetchBoard(diff) {
   if (!DB.url) return null;
@@ -1163,7 +1213,7 @@ const rankDlg = $('rank');
 const openRank = () => {
   tab = (st.run || (lastOver && lastOver.run) || st.cfg).diff; // abre en la dificultad que se está jugando
   // al terminar una partida, la tabla muestra arriba el resultado y el puesto
-  const m = $('rankMe'), run = !st.run && lastOver && lastOver.run; m.innerHTML = ''; m.hidden = !run;
+  const m = $('rankMe'), run = !st.run && lastOver && lastOver.run && !lastOver.run.review ? lastOver.run : null; m.innerHTML = ''; m.hidden = !run;
   if (run) {
     m.append(el('h3', '', `Tu partida: ${fmt(run.score)} pts${run.rec ? ' · ¡nuevo récord!' : ''}`),
       el('p', '', `${D(run.diff).name}: acertaste ${run.hits} de ${run.bird} aves y destapaste ${fmt(opened(run))} casillas.`));
