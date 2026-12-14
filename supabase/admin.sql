@@ -116,11 +116,15 @@ returns boolean language sql stable security definer set search_path = public, a
     where u.id = auth.uid() and u.email_confirmed_at is not null);
 $$;
 
-create or replace function public.admin_stats()
+drop function if exists public.admin_stats();  -- versión vieja, sin zona horaria
+create or replace function public.admin_stats(p_tz text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare r jsonb;
+declare r jsonb; tz text := 'America/Bogota'; today date;
 begin
   if not is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  -- Los días se cuentan en la hora del administrador (la del navegador; si no llega o no es válida, la de Colombia).
+  if p_tz is not null and exists (select 1 from pg_timezone_names where name = p_tz) then tz := p_tz; end if;
+  today := (now() at time zone tz)::date;
   select jsonb_build_object(
     'people', jsonb_build_object(
       'h24', (select count(distinct player_id) from visits where hour > now() - interval '24 hours'),
@@ -143,10 +147,11 @@ begin
       select jsonb_build_object('diff', diff, 'games', count(*), 'completed', count(*) filter (where completed),
         'avgScore', round(avg(score) filter (where completed)), 'avgHits', round(avg(hits) filter (where completed), 1)) x
       from games where started_at > now() - interval '30 days' group by diff) t),
-    'days', (select coalesce(jsonb_agg(jsonb_build_object('day', d::date, 'people', coalesce(p.n, 0), 'games', coalesce(g.n, 0)) order by d), '[]')
-      from generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d
-      left join (select date_trunc('day', hour) dd, count(distinct player_id) n from visits group by 1) p on p.dd = d
-      left join (select date_trunc('day', started_at) dd, count(*) n from games group by 1) g on g.dd = d),
+    'days', (select coalesce(jsonb_agg(jsonb_build_object('day', d, 'people', coalesce(p.n, 0), 'games', coalesce(g.n, 0)) order by d), '[]')
+      from (select today - i d from generate_series(0, 13) i) s
+      left join (select (hour at time zone tz)::date dd, count(distinct player_id) n from visits group by 1) p on p.dd = s.d
+      left join (select (started_at at time zone tz)::date dd, count(*) n from games group by 1) g on g.dd = s.d),
+    'tz', tz,
     'topPlayers', (select coalesce(jsonb_agg(x), '[]') from (
       select jsonb_build_object('name', coalesce(pl.name, 'Sin nombre'), 'games', count(*), 'completed', count(*) filter (where g.completed),
         'best', max(g.score), 'last', max(g.started_at)) x
@@ -211,7 +216,7 @@ revoke all on function public.log_game(uuid, uuid, text, integer, integer, integ
 revoke all on function public.report_photo(uuid, bigint, text, text, text, text, text, text) from public;
 revoke all on function public.blocked_photo_ids() from public;
 revoke all on function public.is_admin() from public;
-revoke all on function public.admin_stats() from public;
+revoke all on function public.admin_stats(text) from public;
 revoke all on function public.admin_reports(text) from public;
 revoke all on function public.admin_resolve(bigint, boolean) from public;
 revoke all on function public.admin_unblock(bigint) from public;
@@ -220,7 +225,7 @@ grant execute on function public.log_game(uuid, uuid, text, integer, integer, in
 grant execute on function public.report_photo(uuid, bigint, text, text, text, text, text, text) to anon, authenticated;
 grant execute on function public.blocked_photo_ids() to anon, authenticated;
 grant execute on function public.is_admin() to authenticated;
-grant execute on function public.admin_stats() to authenticated;
+grant execute on function public.admin_stats(text) to authenticated;
 grant execute on function public.admin_reports(text) to authenticated;
 grant execute on function public.admin_resolve(bigint, boolean) to authenticated;
 grant execute on function public.admin_unblock(bigint) to authenticated;

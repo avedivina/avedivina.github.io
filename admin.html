@@ -214,7 +214,7 @@ function kpi(title, big, bigLbl, rows) {
   c.append(ul); return c;
 }
 async function summary(body) {
-  const s = await rpc('admin_stats');
+  const s = await rpc('admin_stats', {p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null});
   setPending(s.reports.pendingPhotos);
   const k = el('div', 'kpis');
   k.append(
